@@ -1,4252 +1,4605 @@
-  02:26:47.924  > 
--- SCAN 9: SERVER BOOTSTRAP + GAMEPLAY DISPATCHER DISCOVERY
--- READ ONLY. No remote calls or script modifications.
+  02:31:38.326  > -- SCAN 11: SERVER CONTEXT + MODULE LOADER DISCOVERY
+-- READ ONLY. Does not require modules or invoke remotes.
 
-local containers = {
+local roots = {
 	game:GetService("ServerScriptService"),
 	game:GetService("ServerStorage"),
-	game:GetService("Workspace")
+	game:GetService("ReplicatedStorage"),
+	workspace
 }
 
-local function getSource(obj)
+local seen = {}
+
+local function readSource(obj)
 	local ok, source = pcall(function()
 		return obj.Source
 	end)
 	return ok and source or nil
 end
 
-local function inspectProperties(obj)
+local function inspect(obj)
+	if seen[obj] then return end
+	seen[obj] = true
+
+	if not (obj:IsA("Script") or obj:IsA("ModuleScript")) then
+		return
+	end
+
+	local source = readSource(obj)
 	local runContext = "N/A"
-	local disabled = "N/A"
 
-	pcall(function()
-		runContext = tostring(obj.RunContext)
-	end)
+	if obj:IsA("Script") then
+		pcall(function()
+			runContext = tostring(obj.RunContext)
+		end)
+	end
 
-	pcall(function()
-		disabled = tostring(obj.Disabled)
-	end)
+	local serverClues = {}
 
-	return runContext, disabled
+	if source then
+		for lineNo, line in ipairs(string.split(source, "\n")) do
+			local lower = string.lower(line)
+
+			if string.find(lower, "require", 1, true)
+				or string.find(lower, "onserverevent", 1, true)
+				or string.find(lower, "onserverinvoke", 1, true)
+				or string.find(lower, "referencebridge", 1, true)
+				or string.find(lower, "general_event", 1, true)
+				or string.find(lower, "players.playeradded", 1, true)
+				or string.find(lower, "playeradded", 1, true) then
+
+				table.insert(serverClues, {
+					line = lineNo,
+					text = line
+				})
+			end
+		end
+	end
+
+	if obj:IsA("Script") or #serverClues > 0 then
+		print(
+			"OBJECT:", obj:GetFullName(),
+			"| CLASS:", obj.ClassName,
+			"| RUN CONTEXT:", runContext,
+			"| SOURCE:", source and #source or "UNAVAILABLE"
+		)
+
+		for _, clue in ipairs(serverClues) do
+			print("  L" .. clue.line .. ": " .. clue.text)
+		end
+	end
 end
 
-print("========== SERVER SCRIPT INVENTORY ==========")
+for _, root in ipairs(roots) do
+	print("\n========== ROOT:", root:GetFullName(), "==========")
 
-for _, root in ipairs(containers) do
-	print("\nCONTAINER:", root:GetFullName())
+	inspect(root)
 
 	for _, obj in ipairs(root:GetDescendants()) do
-		if obj:IsA("Script") or obj:IsA("ModuleScript") then
-			local runContext, disabled = inspectProperties(obj)
-			local source = getSource(obj)
-
-			print(
-				"SCRIPT:",
-				obj:GetFullName(),
-				"| CLASS:", obj.ClassName,
-				"| RUNCONTEXT:", runContext,
-				"| DISABLED:", disabled,
-				"| SOURCE:", source and #source or "UNAVAILABLE"
-			)
-		end
+		inspect(obj)
 	end
 end
 
-print("\n========== GAMEPLAY DISPATCHER SEARCH ==========")
-
-local terms = {
-	'ReferenceBridge("GENERAL_EVENT")',
-	'ReferenceBridge("ENEMY_EVENT")',
-	'ReferenceBridge("PET_EVENT")',
-	'ReferenceBridge("INVITE_EVENT")',
-	'ReferenceBridge("ANALYTICS_EVENT")',
-	"OnServerEvent",
-	"OnServerInvoke",
-	":Connect(function",
-	":Connect("
-}
-
-local total = 0
-
-for _, obj in ipairs(game:GetDescendants()) do
-	if obj:IsA("Script") or obj:IsA("LocalScript")
-		or obj:IsA("ModuleScript") then
-
-		local source = getSource(obj)
-
-		if source then
-			local lines = string.split(source, "\n")
-			local hits = {}
-
-			for i, line in ipairs(lines) do
-				for _, term in ipairs(terms) do
-					if string.find(line, term, 1, true) then
-						table.insert(hits, {
-							line = i,
-							term = term,
-							text = line
-						})
-					end
-				end
-			end
-
-			if #hits > 0 then
-				total += 1
-				print("\nSCRIPT:", obj:GetFullName())
-				print("CLASS:", obj.ClassName)
-
-				for _, hit in ipairs(hits) do
-					print(
-						string.format(
-							"L%d [%s]: %s",
-							hit.line,
-							hit.term,
-							hit.text
-						)
-					)
-				end
-			end
-		end
-	end
-end
-
-print("\n========== SCAN 9 COMPLETE ==========")
-print("Scripts with matching lines:", total)
-print("Read-only source inspection.")
-  -  Studio
-  02:26:47.932  ========== SERVER SCRIPT INVENTORY ==========  -  Edit
-  02:26:47.932  
-CONTAINER: ServerScriptService  -  Edit
-  02:26:47.933  
-CONTAINER: ServerStorage  -  Edit
-  02:26:47.933  
-CONTAINER: Workspace  -  Edit
-  02:26:47.945  SCRIPT: Workspace.__Main.__World.GuildHall.Script | CLASS: Script | RUNCONTEXT: Enum.RunContext.Legacy | DISABLED: false | SOURCE: 40  -  Edit
-  02:26:47.946  
-========== GAMEPLAY DISPATCHER SEARCH ==========  -  Edit
-  02:26:47.964  
-SCRIPT: ReplicatedFirst.CLIntro  -  Edit
-  02:26:47.964  CLASS: ModuleScript  -  Edit
-  02:26:47.964  L2181 [:Connect(function]:     table.insert(u44, Skip.MouseEnter:Connect(function() -- Line: 1379  -  Edit
-  02:26:47.964  L2181 [:Connect(]:     table.insert(u44, Skip.MouseEnter:Connect(function() -- Line: 1379  -  Edit
-  02:26:47.964  L2188 [:Connect(function]:     table.insert(u44, Skip.MouseLeave:Connect(function() -- Line: 1382  -  Edit
-  02:26:47.964  L2188 [:Connect(]:     table.insert(u44, Skip.MouseLeave:Connect(function() -- Line: 1382  -  Edit
-  02:26:47.964  L2195 [:Connect(function]:     table.insert(u44, Skip.Activated:Connect(function() -- Line: 1385  -  Edit
-  02:26:47.964  L2195 [:Connect(]:     table.insert(u44, Skip.Activated:Connect(function() -- Line: 1385  -  Edit
-  02:26:47.964  L2292 [:Connect(]:         table.insert(u44, RunService.RenderStepped:Connect(update));  -  Edit
-  02:26:47.964  L2337 [:Connect(]:         table.insert(u44, RunService.Heartbeat:Connect(update));  -  Edit
-  02:26:47.971  
-SCRIPT: ReplicatedStorage.BridgeNet2  -  Edit
-  02:26:47.971  CLASS: ModuleScript  -  Edit
-  02:26:47.971  L302 [:Connect(function]:     return u43._jolt:Connect(function(p45, p46) -- Line: 181  -  Edit
-  02:26:47.971  L302 [:Connect(]:     return u43._jolt:Connect(function(p45, p46) -- Line: 181  -  Edit
-  02:26:47.971  L318 [:Connect(function]:     u49 = p47:Connect(function(p50, p51) -- Line: 194  -  Edit
-  02:26:47.971  L318 [:Connect(]:     u49 = p47:Connect(function(p50, p51) -- Line: 194  -  Edit
-  02:26:47.971  L360 [:Connect(]:     return p63._jolt:Connect(p64);  -  Edit
-  02:26:47.971  L365 [:Connect(function]:     u67 = p65._jolt:Connect(function(p68) -- Line: 238  -  Edit
-  02:26:47.971  L365 [:Connect(]:     u67 = p65._jolt:Connect(function(p68) -- Line: 238  -  Edit
-  02:26:47.971  L510 [:Connect(]:         script_Jolt.Server("__BN2_READY"):Connect(MarkReady);  -  Edit
-  02:26:47.971  L511 [:Connect(function]:         Players.PlayerRemoving:Connect(function(p79) -- Line: 329  -  Edit
-  02:26:47.971  L511 [:Connect(]:         Players.PlayerRemoving:Connect(function(p79) -- Line: 329  -  Edit
-  02:26:47.971  
-SCRIPT: ReplicatedStorage.BridgeNet2.Jolt.Bridge  -  Edit
-  02:26:47.971  CLASS: ModuleScript  -  Edit
-  02:26:47.971  L107 [:Connect(function]:         Players.PlayerRemoving:Connect(function(p29) -- Line: 108  -  Edit
-  02:26:47.971  L107 [:Connect(]:         Players.PlayerRemoving:Connect(function(p29) -- Line: 108  -  Edit
-  02:26:47.971  L127 [:Connect(function]:     u14 = RunService.Heartbeat:Connect(function(p32) -- Line: 123  -  Edit
-  02:26:47.971  L127 [:Connect(]:     u14 = RunService.Heartbeat:Connect(function(p32) -- Line: 123  -  Edit
-  02:26:47.971  
-SCRIPT: ReplicatedStorage.BridgeNet2.Jolt.Client  -  Edit
-  02:26:47.971  CLASS: ModuleScript  -  Edit
-  02:26:47.972  L118 [:Connect(]:     u6 = u9.OnClientEvent:Connect(onEvent);  -  Edit
-  02:26:47.972  L119 [:Connect(]:     u7 = u10.OnClientEvent:Connect(onEvent);  -  Edit
-  02:26:47.972  L147 [:Connect(]:         error("Jolt: Client method must be called with \':\' (e.g., event:Connect(callback))", 2);  -  Edit
-  02:26:47.972  L150 [:Connect(]:     return p30._signal:Connect(p31);  -  Edit
-  02:26:47.972  
-SCRIPT: ReplicatedStorage.BridgeNet2.Jolt.Server  -  Edit
-  02:26:47.972  CLASS: ModuleScript  -  Edit
-  02:26:47.972  L373 [OnServerEvent]:     u7 = u12.OnServerEvent:Connect(onEvent);  -  Edit
-  02:26:47.972  L373 [:Connect(]:     u7 = u12.OnServerEvent:Connect(onEvent);  -  Edit
-  02:26:47.972  L374 [OnServerEvent]:     u8 = u13.OnServerEvent:Connect(onEvent);  -  Edit
-  02:26:47.972  L374 [:Connect(]:     u8 = u13.OnServerEvent:Connect(onEvent);  -  Edit
-  02:26:47.972  L375 [:Connect(function]:     Players.PlayerRemoving:Connect(function(p61) -- Line: 309  -  Edit
-  02:26:47.972  L375 [:Connect(]:     Players.PlayerRemoving:Connect(function(p61) -- Line: 309  -  Edit
-  02:26:47.972  L411 [:Connect(]:         error("Jolt: Server method must be called with \':\' (e.g., event:Connect(callback))", 2);  -  Edit
-  02:26:47.972  L414 [:Connect(]:     return p65._signal:Connect(p66);  -  Edit
-  02:26:47.973  
-SCRIPT: ReplicatedStorage.BridgeNet2.Jolt.Utils.Signal  -  Edit
-  02:26:47.973  CLASS: ModuleScript  -  Edit
-  02:26:47.973  L96 [:Connect(function]:     u16 = p14:Connect(function(...) -- Line: 116  -  Edit
-  02:26:47.973  L96 [:Connect(]:     u16 = p14:Connect(function(...) -- Line: 116  -  Edit
-  02:26:47.973  L130 [:Connect(function]:     u20 = p19:Connect(function(...) -- Line: 144  -  Edit
-  02:26:47.973  L130 [:Connect(]:     u20 = p19:Connect(function(...) -- Line: 144  -  Edit
-  02:26:48.071  
-SCRIPT: ReplicatedStorage.SharedModules.BoostModule  -  Edit
-  02:26:48.071  CLASS: ModuleScript  -  Edit
-  02:26:48.071  L763 [:Connect(function]: Players.PlayerRemoving:Connect(function(p96) -- Line: 525  -  Edit
-  02:26:48.071  L763 [:Connect(]: Players.PlayerRemoving:Connect(function(p96) -- Line: 525  -  Edit
-  02:26:48.071  
-SCRIPT: ReplicatedStorage.SharedModules.CooldownModule  -  Edit
-  02:26:48.071  CLASS: ModuleScript  -  Edit
-  02:26:48.071  L17 [:Connect(function]: Players.PlayerRemoving:Connect(function(p7) -- Line: 22  -  Edit
-  02:26:48.071  L17 [:Connect(]: Players.PlayerRemoving:Connect(function(p7) -- Line: 22  -  Edit
-  02:26:48.077  
-SCRIPT: ReplicatedStorage.SharedModules.ExtraFunctions  -  Edit
-  02:26:48.078  CLASS: ModuleScript  -  Edit
-  02:26:48.078  L5003 [:Connect(function]:             u92.AncestryChanged:Connect(function(p95, p96) -- Line: 1492  -  Edit
-  02:26:48.078  L5003 [:Connect(]:             u92.AncestryChanged:Connect(function(p95, p96) -- Line: 1492  -  Edit
-  02:26:48.078  L5142 [:Connect(function]:     u126 = UserInputService.InputBegan:Connect(function(p129) -- Line: 1598  -  Edit
-  02:26:48.078  L5142 [:Connect(]:     u126 = UserInputService.InputBegan:Connect(function(p129) -- Line: 1598  -  Edit
-  02:26:48.078  L6422 [ReferenceBridge("GENERAL_EVENT")]:         BridgeNet2.ReferenceBridge("GENERAL_EVENT"):Fire({  -  Edit
-  02:26:48.078  L6502 [ReferenceBridge("GENERAL_EVENT")]:             BridgeNet2.ReferenceBridge("GENERAL_EVENT"):Fire(v338);  -  Edit
-  02:26:48.079  
-SCRIPT: ReplicatedStorage.SharedModules.WarnModule  -  Edit
-  02:26:48.079  CLASS: ModuleScript  -  Edit
-  02:26:48.079  L899 [:Connect(function]:     LocalPlayer:GetAttributeChangedSignal("NUI_DropsFloor"):Connect(function() -- Line: 672  -  Edit
-  02:26:48.079  L899 [:Connect(]:     LocalPlayer:GetAttributeChangedSignal("NUI_DropsFloor"):Connect(function() -- Line: 672  -  Edit
-  02:26:48.079  L905 [:Connect(function]:     LocalPlayer:GetAttributeChangedSignal("NUI_ToastsTop"):Connect(function() -- Line: 678  -  Edit
-  02:26:48.079  L905 [:Connect(]:     LocalPlayer:GetAttributeChangedSignal("NUI_ToastsTop"):Connect(function() -- Line: 678  -  Edit
-  02:26:48.079  L929 [:Connect(function]:     LocalPlayer:GetAttributeChangedSignal("NUI_CoverTop"):Connect(function() -- Line: 698  -  Edit
-  02:26:48.079  L929 [:Connect(]:     LocalPlayer:GetAttributeChangedSignal("NUI_CoverTop"):Connect(function() -- Line: 698  -  Edit
-  02:26:48.079  L1011 [:Connect(]:         u35 = RunService.Heartbeat:Connect(Tick);  -  Edit
-  02:26:48.079  L1172 [:Connect(]:         u35 = RunService.Heartbeat:Connect(Tick);  -  Edit
-  02:26:48.080  L1274 [:Connect(function]:     toast_go.Activated:Connect(function() -- Line: 931  -  Edit
-  02:26:48.080  L1274 [:Connect(]:     toast_go.Activated:Connect(function() -- Line: 931  -  Edit
-  02:26:48.080  L1283 [ReferenceBridge("GENERAL_EVENT")]:             u44 = u44 or require(ReplicatedStorage.BridgeNet2).ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.080  L1294 [:Connect(]:                 u35 = RunService.Heartbeat:Connect(Tick);  -  Edit
-  02:26:48.080  L1457 [:Connect(]:             u35 = RunService.Heartbeat:Connect(Tick);  -  Edit
-  02:26:48.080  L1580 [:Connect(]:         u35 = RunService.Heartbeat:Connect(Tick);  -  Edit
-  02:26:48.080  L1905 [:Connect(]:         u35 = RunService.Heartbeat:Connect(Tick);  -  Edit
-  02:26:48.081  
-SCRIPT: ReplicatedStorage.SharedModules.WeaponsModule  -  Edit
-  02:26:48.081  CLASS: ModuleScript  -  Edit
-  02:26:48.081  L20 [ReferenceBridge("ENEMY_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("ENEMY_EVENT");  -  Edit
-  02:26:48.081  L1017 [:Connect(function]:     u139.DrawConnection = u140:GetAttributeChangedSignal("DrawWeapon"):Connect(function() -- Line: 903  -  Edit
-  02:26:48.081  L1017 [:Connect(]:     u139.DrawConnection = u140:GetAttributeChangedSignal("DrawWeapon"):Connect(function() -- Line: 903  -  Edit
-  02:26:48.082  
-SCRIPT: ReplicatedStorage.SharedModules.DamageFunctions  -  Edit
-  02:26:48.082  CLASS: ModuleScript  -  Edit
-  02:26:48.082  L2245 [:Connect(function]: Players.PlayerRemoving:Connect(function(p372) -- Line: 1362  -  Edit
-  02:26:48.082  L2245 [:Connect(]: Players.PlayerRemoving:Connect(function(p372) -- Line: 1362  -  Edit
-  02:26:48.082  L2258 [:Connect(function]:     v373.AttributeChanged:Connect(function() -- Line: 1375  -  Edit
-  02:26:48.082  L2258 [:Connect(]:     v373.AttributeChanged:Connect(function() -- Line: 1375  -  Edit
-  02:26:48.082  
-SCRIPT: ReplicatedStorage.SharedModules.WaveRunClient  -  Edit
-  02:26:48.082  CLASS: ModuleScript  -  Edit
-  02:26:48.082  L92 [:Connect(function]:     u13.Bridge:Connect(function(p14) -- Line: 88  -  Edit
-  02:26:48.083  L92 [:Connect(]:     u13.Bridge:Connect(function(p14) -- Line: 88  -  Edit
-  02:26:48.083  
-SCRIPT: ReplicatedStorage.SharedModules.PartyClient  -  Edit
-  02:26:48.083  CLASS: ModuleScript  -  Edit
-  02:26:48.083  L365 [:Connect(function]:     u34.Bridge:Connect(function(p55) -- Line: 247  -  Edit
-  02:26:48.083  L365 [:Connect(]:     u34.Bridge:Connect(function(p55) -- Line: 247  -  Edit
-  02:26:48.083  
-SCRIPT: ReplicatedStorage.SharedModules.ClientData  -  Edit
-  02:26:48.083  CLASS: ModuleScript  -  Edit
-  02:26:48.083  L551 [:Connect(function]: __DataSync.OnClientEvent:Connect(function(p90, p91, p92) -- Line: 441  -  Edit
-  02:26:48.083  L551 [:Connect(]: __DataSync.OnClientEvent:Connect(function(p90, p91, p92) -- Line: 441  -  Edit
-  02:26:48.084  
-SCRIPT: ReplicatedStorage.SharedModules.UICreation  -  Edit
-  02:26:48.084  CLASS: ModuleScript  -  Edit
-  02:26:48.084  L195 [:Connect(function]:     u27.Destroying:Connect(function() -- Line: 209  -  Edit
-  02:26:48.084  L195 [:Connect(]:     u27.Destroying:Connect(function() -- Line: 209  -  Edit
-  02:26:48.084  L243 [:Connect(function]:         u19 = RunService.RenderStepped:Connect(function(p38) -- Line: 241  -  Edit
-  02:26:48.084  L243 [:Connect(]:         u19 = RunService.RenderStepped:Connect(function(p38) -- Line: 241  -  Edit
-  02:26:48.085  L287 [:Connect(function]:         u19 = RunService.RenderStepped:Connect(function(p48) -- Line: 241  -  Edit
-  02:26:48.085  L287 [:Connect(]:         u19 = RunService.RenderStepped:Connect(function(p48) -- Line: 241  -  Edit
-  02:26:48.085  L923 [:Connect(function]:             u19 = RunService.RenderStepped:Connect(function(p120) -- Line: 241  -  Edit
-  02:26:48.085  L923 [:Connect(]:             u19 = RunService.RenderStepped:Connect(function(p120) -- Line: 241  -  Edit
-  02:26:48.085  L980 [:Connect(function]:             u19 = RunService.RenderStepped:Connect(function(p126) -- Line: 241  -  Edit
-  02:26:48.085  L980 [:Connect(]:             u19 = RunService.RenderStepped:Connect(function(p126) -- Line: 241  -  Edit
-  02:26:48.085  L1007 [:Connect(function]:                         u19 = RunService.RenderStepped:Connect(function(p129) -- Line: 241  -  Edit
-  02:26:48.085  L1007 [:Connect(]:                         u19 = RunService.RenderStepped:Connect(function(p129) -- Line: 241  -  Edit
-  02:26:48.085  L1085 [:Connect(function]:     table.insert(u109._connections, u110.MouseEnter:Connect(function() -- Line: 779  -  Edit
-  02:26:48.085  L1085 [:Connect(]:     table.insert(u109._connections, u110.MouseEnter:Connect(function() -- Line: 779  -  Edit
-  02:26:48.085  L1091 [:Connect(]:     table.insert(u109._connections, u110.MouseLeave:Connect(leave));  -  Edit
-  02:26:48.085  L1092 [:Connect(]:     table.insert(u109._connections, u110.SelectionGained:Connect(enter));  -  Edit
-  02:26:48.085  L1093 [:Connect(]:     table.insert(u109._connections, u110.SelectionLost:Connect(leave));  -  Edit
-  02:26:48.085  L1094 [:Connect(function]:     table.insert(u109._connections, u110.MouseButton1Down:Connect(function() -- Line: 787  -  Edit
-  02:26:48.085  L1094 [:Connect(]:     table.insert(u109._connections, u110.MouseButton1Down:Connect(function() -- Line: 787  -  Edit
-  02:26:48.085  L1103 [:Connect(function]:     table.insert(u109._connections, u110.MouseButton1Up:Connect(function() -- Line: 794  -  Edit
-  02:26:48.085  L1103 [:Connect(]:     table.insert(u109._connections, u110.MouseButton1Up:Connect(function() -- Line: 794  -  Edit
-  02:26:48.085  L1133 [:Connect(function]:     table.insert(u109._connections, u110.Activated:Connect(function() -- Line: 807  -  Edit
-  02:26:48.085  L1133 [:Connect(]:     table.insert(u109._connections, u110.Activated:Connect(function() -- Line: 807  -  Edit
-  02:26:48.085  L1372 [:Connect(function]:                         u19 = RunService.RenderStepped:Connect(function(p163) -- Line: 241  -  Edit
-  02:26:48.085  L1372 [:Connect(]:                         u19 = RunService.RenderStepped:Connect(function(p163) -- Line: 241  -  Edit
-  02:26:48.085  L1402 [:Connect(function]:                         u19 = RunService.RenderStepped:Connect(function(p170) -- Line: 241  -  Edit
-  02:26:48.085  L1402 [:Connect(]:                         u19 = RunService.RenderStepped:Connect(function(p170) -- Line: 241  -  Edit
-  02:26:48.085  L1963 [:Connect(function]:                 u19 = RunService.RenderStepped:Connect(function(p248) -- Line: 241  -  Edit
-  02:26:48.085  L1963 [:Connect(]:                 u19 = RunService.RenderStepped:Connect(function(p248) -- Line: 241  -  Edit
-  02:26:48.085  L2119 [:Connect(function]:         table.insert(u262._connections, u252.DescendantAdded:Connect(function(u268) -- Line: 1433  -  Edit
-  02:26:48.085  L2119 [:Connect(]:         table.insert(u262._connections, u252.DescendantAdded:Connect(function(u268) -- Line: 1433  -  Edit
-  02:26:48.085  L2145 [:Connect(function]:         table.insert(_connections, PropertyChangedSignal:Connect(function() -- Line: 1454  -  Edit
-  02:26:48.085  L2145 [:Connect(]:         table.insert(_connections, PropertyChangedSignal:Connect(function() -- Line: 1454  -  Edit
-  02:26:48.085  L2153 [:Connect(function]:             table.insert(_connections2, PropertyChangedSignal2:Connect(function() -- Line: 1459  -  Edit
-  02:26:48.085  L2153 [:Connect(]:             table.insert(_connections2, PropertyChangedSignal2:Connect(function() -- Line: 1459  -  Edit
-  02:26:48.085  L2159 [:Connect(function]:         table.insert(u262._connections, UserInputService.LastInputTypeChanged:Connect(function() -- Line: 1463  -  Edit
-  02:26:48.085  L2159 [:Connect(]:         table.insert(u262._connections, UserInputService.LastInputTypeChanged:Connect(function() -- Line: 1463  -  Edit
-  02:26:48.089  
-SCRIPT: ReplicatedStorage.SharedModules.ButtonsModule.Common  -  Edit
-  02:26:48.090  CLASS: ModuleScript  -  Edit
-  02:26:48.090  L32 [ReferenceBridge("GENERAL_EVENT")]:     GENERAL_EVENT = BridgeNet2.ReferenceBridge("GENERAL_EVENT"),  -  Edit
-  02:26:48.090  L33 [ReferenceBridge("PET_EVENT")]:     PET_EVENT = BridgeNet2.ReferenceBridge("PET_EVENT"),  -  Edit
-  02:26:48.090  L421 [:Connect(function]:     return p90.Activated:Connect(function(...) -- Line: 517  -  Edit
-  02:26:48.090  L421 [:Connect(]:     return p90.Activated:Connect(function(...) -- Line: 517  -  Edit
-  02:26:48.096  
-SCRIPT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Shop  -  Edit
-  02:26:48.096  CLASS: ModuleScript  -  Edit
-  02:26:48.096  L450 [:Connect(]:         p83.DescendantAdded:Connect(InvalidatePriceRules);  -  Edit
-  02:26:48.096  L451 [:Connect(]:         p83.DescendantRemoving:Connect(InvalidatePriceRules);  -  Edit
-  02:26:48.099  
-SCRIPT: ReplicatedStorage.SharedModules.ButtonsModule.Systems.Picker  -  Edit
-  02:26:48.099  CLASS: ModuleScript  -  Edit
-  02:26:48.099  L164 [:Connect(function]:         u24:GetPropertyChangedSignal("Parent"):Connect(function() -- Line: 231  -  Edit
-  02:26:48.099  L164 [:Connect(]:         u24:GetPropertyChangedSignal("Parent"):Connect(function() -- Line: 231  -  Edit
-  02:26:48.099  L297 [:Connect(function]:             Frame:GetPropertyChangedSignal("Parent"):Connect(function() -- Line: 231  -  Edit
-  02:26:48.099  L297 [:Connect(]:             Frame:GetPropertyChangedSignal("Parent"):Connect(function() -- Line: 231  -  Edit
-  02:26:48.099  
-SCRIPT: ReplicatedStorage.SharedModules.UpdateModule.Common  -  Edit
-  02:26:48.099  CLASS: ModuleScript  -  Edit
-  02:26:48.099  L132 [:Connect(function]:     u27 = u24:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 189  -  Edit
-  02:26:48.099  L132 [:Connect(]:     u27 = u24:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 189  -  Edit
-  02:26:48.099  
-SCRIPT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Hud  -  Edit
-  02:26:48.099  CLASS: ModuleScript  -  Edit
-  02:26:48.099  L11 [ReferenceBridge("GENERAL_EVENT")]: local u1 = require(game:GetService("ReplicatedStorage").BridgeNet2).ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.099  L147 [:Connect(function]:     u26.InputBegan:Connect(function(p28) -- Line: 127  -  Edit
-  02:26:48.100  L147 [:Connect(]:     u26.InputBegan:Connect(function(p28) -- Line: 127  -  Edit
-  02:26:48.100  L208 [:Connect(function]:                     u35.InputBegan:Connect(function(p39) -- Line: 127  -  Edit
-  02:26:48.100  L208 [:Connect(]:                     u35.InputBegan:Connect(function(p39) -- Line: 127  -  Edit
-  02:26:48.100  
-SCRIPT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Indexer  -  Edit
-  02:26:48.100  CLASS: ModuleScript  -  Edit
-  02:26:48.100  L209 [:Connect(function]:     Frame:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 180  -  Edit
-  02:26:48.100  L209 [:Connect(]:     Frame:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 180  -  Edit
-  02:26:48.101  
-SCRIPT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Profile  -  Edit
-  02:26:48.101  CLASS: ModuleScript  -  Edit
-  02:26:48.101  L515 [:Connect(function]:     u75.Activated:Connect(function() -- Line: 358  -  Edit
-  02:26:48.101  L515 [:Connect(]:     u75.Activated:Connect(function() -- Line: 358  -  Edit
-  02:26:48.101  L839 [:Connect(function]:                 PresetName.Focused:Connect(function() -- Line: 580  -  Edit
-  02:26:48.101  L839 [:Connect(]:                 PresetName.Focused:Connect(function() -- Line: 580  -  Edit
-  02:26:48.101  L845 [:Connect(function]:                 PresetName.FocusLost:Connect(function() -- Line: 585  -  Edit
-  02:26:48.101  L845 [:Connect(]:                 PresetName.FocusLost:Connect(function() -- Line: 585  -  Edit
-  02:26:48.102  
-SCRIPT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Progression  -  Edit
-  02:26:48.102  CLASS: ModuleScript  -  Edit
-  02:26:48.102  L22 [ReferenceBridge("GENERAL_EVENT")]: local u1 = require(REPLICATED_STORAGE.BridgeNet2).ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.102  L98 [:Connect(function]:     ClaimAll.Button.Activated:Connect(function() -- Line: 117  -  Edit
-  02:26:48.102  L98 [:Connect(]:     ClaimAll.Button.Activated:Connect(function() -- Line: 117  -  Edit
-  02:26:48.102  L290 [:Connect(function]:     u42.Destroying:Connect(function() -- Line: 250  -  Edit
-  02:26:48.102  L290 [:Connect(]:     u42.Destroying:Connect(function() -- Line: 250  -  Edit
-  02:26:48.102  L429 [:Connect(function]:     u68.Button.Activated:Connect(function() -- Line: 370  -  Edit
-  02:26:48.102  L429 [:Connect(]:     u68.Button.Activated:Connect(function() -- Line: 370  -  Edit
-  02:26:48.102  L760 [:Connect(function]:     u128.Activated:Connect(function() -- Line: 625  -  Edit
-  02:26:48.102  L760 [:Connect(]:     u128.Activated:Connect(function() -- Line: 625  -  Edit
-  02:26:48.102  L894 [:Connect(function]:         REPLICATED_STORAGE:GetAttributeChangedSignal("DateTime"):Connect(function() -- Line: 693  -  Edit
-  02:26:48.102  L894 [:Connect(]:         REPLICATED_STORAGE:GetAttributeChangedSignal("DateTime"):Connect(function() -- Line: 693  -  Edit
-  02:26:48.102  L1194 [:Connect(function]:     Main.Parent:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 910  -  Edit
-  02:26:48.102  L1194 [:Connect(]:     Main.Parent:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 910  -  Edit
-  02:26:48.103  
-SCRIPT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Settings  -  Edit
-  02:26:48.103  CLASS: ModuleScript  -  Edit
-  02:26:48.103  L527 [:Connect(function]:     u73.Frame.Main.Slider.InputBegan:Connect(function(p74) -- Line: 310  -  Edit
-  02:26:48.103  L527 [:Connect(]:     u73.Frame.Main.Slider.InputBegan:Connect(function(p74) -- Line: 310  -  Edit
-  02:26:48.103  L539 [:Connect(function]:         local u77 = UserInputService.InputChanged:Connect(function(p76) -- Line: 321  -  Edit
-  02:26:48.103  L539 [:Connect(]:         local u77 = UserInputService.InputChanged:Connect(function(p76) -- Line: 321  -  Edit
-  02:26:48.103  L545 [:Connect(function]:         u75 = UserInputService.InputEnded:Connect(function(p78) -- Line: 326  -  Edit
-  02:26:48.103  L545 [:Connect(]:         u75 = UserInputService.InputEnded:Connect(function(p78) -- Line: 326  -  Edit
-  02:26:48.103  L638 [:Connect(function]:         u93.Frame.Main.Slider.InputBegan:Connect(function(p94) -- Line: 310  -  Edit
-  02:26:48.103  L638 [:Connect(]:         u93.Frame.Main.Slider.InputBegan:Connect(function(p94) -- Line: 310  -  Edit
-  02:26:48.103  L650 [:Connect(function]:             local u97 = UserInputService.InputChanged:Connect(function(p96) -- Line: 321  -  Edit
-  02:26:48.103  L650 [:Connect(]:             local u97 = UserInputService.InputChanged:Connect(function(p96) -- Line: 321  -  Edit
-  02:26:48.103  L656 [:Connect(function]:             u95 = UserInputService.InputEnded:Connect(function(p98) -- Line: 326  -  Edit
-  02:26:48.103  L656 [:Connect(]:             u95 = UserInputService.InputEnded:Connect(function(p98) -- Line: 326  -  Edit
-  02:26:48.103  L772 [:Connect(function]:     LOCAL_PLAYER:GetAttributeChangedSignal("GroupRank"):Connect(function() -- Line: 451  -  Edit
-  02:26:48.103  L772 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("GroupRank"):Connect(function() -- Line: 451  -  Edit
-  02:26:48.104  
-SCRIPT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Shop  -  Edit
-  02:26:48.104  CLASS: ModuleScript  -  Edit
-  02:26:48.104  L663 [:Connect(function]:         SeasonExchange.Activated:Connect(function() -- Line: 510  -  Edit
-  02:26:48.104  L663 [:Connect(]:         SeasonExchange.Activated:Connect(function() -- Line: 510  -  Edit
-  02:26:48.104  
-SCRIPT: ReplicatedStorage.SharedModules.UpdateModule.Systems.VirtualGrid  -  Edit
-  02:26:48.105  CLASS: ModuleScript  -  Edit
-  02:26:48.105  L198 [:Connect(]:     table.insert(u8, PropertyChangedSignal:Connect(v6.Refresh));  -  Edit
-  02:26:48.105  L200 [:Connect(]:     table.insert(u8, PropertyChangedSignal2:Connect(v6.Refresh));  -  Edit
-  02:26:48.105  L202 [:Connect(]:     table.insert(u8, PropertyChangedSignal3:Connect(v6.Refresh));  -  Edit
-  02:26:48.105  L204 [:Connect(]:     table.insert(u8, PropertyChangedSignal4:Connect(v6.Refresh));  -  Edit
-  02:26:48.105  L208 [:Connect(]:         table.insert(u8, PropertyChangedSignal5:Connect(v6.Refresh));  -  Edit
-  02:26:48.105  
-SCRIPT: ReplicatedStorage.SharedModules.InviteClient  -  Edit
-  02:26:48.105  CLASS: ModuleScript  -  Edit
-  02:26:48.105  L10 [ReferenceBridge("INVITE_EVENT")]: local u1 = require(ReplicatedStorage.BridgeNet2).ReferenceBridge("INVITE_EVENT");  -  Edit
-  02:26:48.106  L69 [:Connect(function]:         SocialService.GameInvitePromptClosed:Connect(function(p11, p12) -- Line: 40  -  Edit
-  02:26:48.106  L69 [:Connect(]:         SocialService.GameInvitePromptClosed:Connect(function(p11, p12) -- Line: 40  -  Edit
-  02:26:48.106  L83 [:Connect(]:         LocalPlayer:GetAttributeChangedSignal("InviteCount"):Connect(Update);  -  Edit
-  02:26:48.106  L84 [:Connect(function]:         u1:Connect(function(p13) -- Line: 48  -  Edit
-  02:26:48.106  L84 [:Connect(]:         u1:Connect(function(p13) -- Line: 48  -  Edit
-  02:26:48.106  
-SCRIPT: ReplicatedStorage.SharedModules.ThirdWeaponVisual  -  Edit
-  02:26:48.106  CLASS: ModuleScript  -  Edit
-  02:26:48.106  L540 [:Connect(]:     RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.106  L546 [:Connect(function]:     Players.PlayerRemoving:Connect(function(p93) -- Line: 424  -  Edit
-  02:26:48.106  L546 [:Connect(]:     Players.PlayerRemoving:Connect(function(p93) -- Line: 424  -  Edit
-  02:26:48.106  
-SCRIPT: ReplicatedStorage.SharedModules.HouseAdsClient  -  Edit
-  02:26:48.106  CLASS: ModuleScript  -  Edit
-  02:26:48.106  L137 [:Connect(function]: u1:Connect(function(p20) -- Line: 114  -  Edit
-  02:26:48.106  L137 [:Connect(]: u1:Connect(function(p20) -- Line: 114  -  Edit
-  02:26:48.107  
-SCRIPT: ReplicatedStorage.SharedModules.HouseAdsMedia  -  Edit
-  02:26:48.107  CLASS: ModuleScript  -  Edit
-  02:26:48.107  L274 [:Connect(]:             u2 = RunService.Heartbeat:Connect(Step);  -  Edit
-  02:26:48.107  L329 [:Connect(function]:         table.insert(u27.Links, u23.Button.Activated:Connect(function() -- Line: 167  -  Edit
-  02:26:48.107  L329 [:Connect(]:         table.insert(u27.Links, u23.Button.Activated:Connect(function() -- Line: 167  -  Edit
-  02:26:48.107  
-SCRIPT: ReplicatedStorage.SharedModules.SpinWheelClient  -  Edit
-  02:26:48.107  CLASS: ModuleScript  -  Edit
-  02:26:48.107  L8 [ReferenceBridge("GENERAL_EVENT")]: local u1 = require(ReplicatedStorage.BridgeNet2).ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.108  
-SCRIPT: ReplicatedStorage.SharedModules.Others.GuiFunctions  -  Edit
-  02:26:48.108  CLASS: ModuleScript  -  Edit
-  02:26:48.108  L347 [:Connect(function]:     u40 = RunService.Heartbeat:Connect(function(p41) -- Line: 299  -  Edit
-  02:26:48.108  L347 [:Connect(]:     u40 = RunService.Heartbeat:Connect(function(p41) -- Line: 299  -  Edit
-  02:26:48.108  L517 [:Connect(]:         u6 = RunService.RenderStepped:Connect(UpdateDrops);  -  Edit
-  02:26:48.108  L894 [:Connect(function]:         u126 = LocalPlayer:GetAttributeChangedSignal(UiMode.ATTRIBUTE):Connect(function() -- Line: 766  -  Edit
-  02:26:48.108  L894 [:Connect(]:         u126 = LocalPlayer:GetAttributeChangedSignal(UiMode.ATTRIBUTE):Connect(function() -- Line: 766  -  Edit
-  02:26:48.108  
-SCRIPT: ReplicatedStorage.SharedModules.Others.MusicModule  -  Edit
-  02:26:48.108  CLASS: ModuleScript  -  Edit
-  02:26:48.108  L87 [:Connect(function]: u4.MusicLoop = Music.Ended:Connect(function() -- Line: 155  -  Edit
-  02:26:48.108  L87 [:Connect(]: u4.MusicLoop = Music.Ended:Connect(function() -- Line: 155  -  Edit
-  02:26:48.108  
-SCRIPT: ReplicatedStorage.SharedModules.Others.SettingsModule  -  Edit
-  02:26:48.108  CLASS: ModuleScript  -  Edit
-  02:26:48.108  L14 [ReferenceBridge("GENERAL_EVENT")]: BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.108  L15 [ReferenceBridge("PET_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("PET_EVENT");  -  Edit
-  02:26:48.108  L84 [:Connect(function]:         workspace.__Main.__World.DescendantAdded:Connect(function(p12) -- Line: 105  -  Edit
-  02:26:48.109  L84 [:Connect(]:         workspace.__Main.__World.DescendantAdded:Connect(function(p12) -- Line: 105  -  Edit
-  02:26:48.109  
-SCRIPT: ReplicatedStorage.SharedModules.Others.Interactions  -  Edit
-  02:26:48.109  CLASS: ModuleScript  -  Edit
-  02:26:48.109  L17 [ReferenceBridge("GENERAL_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.109  L18 [ReferenceBridge("PET_EVENT")]: local u2 = BridgeNet2.ReferenceBridge("PET_EVENT");  -  Edit
-  02:26:48.109  L44 [:Connect(function]:             }, true):GetMarkerReachedSignal("Hit"):Connect(function() -- Line: 55  -  Edit
-  02:26:48.109  L44 [:Connect(]:             }, true):GetMarkerReachedSignal("Hit"):Connect(function() -- Line: 55  -  Edit
-  02:26:48.109  L177 [:Connect(function]:                 u17.Model.SpawnPrompt.Triggered:Connect(function() -- Line: 213  -  Edit
-  02:26:48.109  L177 [:Connect(]:                 u17.Model.SpawnPrompt.Triggered:Connect(function() -- Line: 213  -  Edit
-  02:26:48.109  L206 [:Connect(function]:             ProximityPrompt.Triggered:Connect(function() -- Line: 248  -  Edit
-  02:26:48.109  L206 [:Connect(]:             ProximityPrompt.Triggered:Connect(function() -- Line: 248  -  Edit
-  02:26:48.109  L250 [:Connect(function]:             ProximityPrompt.Triggered:Connect(function() -- Line: 300  -  Edit
-  02:26:48.109  L250 [:Connect(]:             ProximityPrompt.Triggered:Connect(function() -- Line: 300  -  Edit
-  02:26:48.109  L285 [:Connect(function]:                 ProximityPrompt.Triggered:Connect(function() -- Line: 340  -  Edit
-  02:26:48.109  L285 [:Connect(]:                 ProximityPrompt.Triggered:Connect(function() -- Line: 340  -  Edit
-  02:26:48.109  L329 [:Connect(function]:                 ProximityPrompt.Triggered:Connect(function() -- Line: 392  -  Edit
-  02:26:48.109  L329 [:Connect(]:                 ProximityPrompt.Triggered:Connect(function() -- Line: 392  -  Edit
-  02:26:48.109  L450 [:Connect(function]:     v25:GetMarkerReachedSignal("Hit"):Connect(function() -- Line: 502  -  Edit
-  02:26:48.109  L450 [:Connect(]:     v25:GetMarkerReachedSignal("Hit"):Connect(function() -- Line: 502  -  Edit
-  02:26:48.109  
-SCRIPT: ReplicatedStorage.SharedModules.Others.AnalyticsClient  -  Edit
-  02:26:48.109  CLASS: ModuleScript  -  Edit
-  02:26:48.109  L4 [ReferenceBridge("ANALYTICS_EVENT")]: local u1 = require(ReplicatedStorage.BridgeNet2).ReferenceBridge("ANALYTICS_EVENT");  -  Edit
-  02:26:48.111  
-SCRIPT: ReplicatedStorage.SharedModules.Others.UiLayers  -  Edit
-  02:26:48.111  CLASS: ModuleScript  -  Edit
-  02:26:48.111  L638 [OnServerEvent]:     RemoteEvent.OnServerEvent:Connect(u11.Serve);  -  Edit
-  02:26:48.111  L638 [:Connect(]:     RemoteEvent.OnServerEvent:Connect(u11.Serve);  -  Edit
-  02:26:48.111  L864 [OnServerEvent]:     RemoteEvent.OnServerEvent:Connect(function(p110) -- Line: 673  -  Edit
-  02:26:48.111  L864 [:Connect(function]:     RemoteEvent.OnServerEvent:Connect(function(p110) -- Line: 673  -  Edit
-  02:26:48.111  L864 [:Connect(]:     RemoteEvent.OnServerEvent:Connect(function(p110) -- Line: 673  -  Edit
-  02:26:48.111  L1165 [:Connect(]:                     table.insert(u143, PropertyChangedSignal:Connect(Fit));  -  Edit
-  02:26:48.111  L1167 [:Connect(]:                     table.insert(u143, PropertyChangedSignal2:Connect(Fit));  -  Edit
-  02:26:48.111  L1174 [:Connect(]:         u141:GetPropertyChangedSignal("Parent"):Connect(Hook);  -  Edit
-  02:26:48.112  
-SCRIPT: ReplicatedStorage.SharedModules.Others.GuiClassic  -  Edit
-  02:26:48.112  CLASS: ModuleScript  -  Edit
-  02:26:48.112  L129 [:Connect(]:             p25:GetPropertyChangedSignal("Visible"):Connect(QueueTopbar);  -  Edit
-  02:26:48.112  L136 [:Connect(]:             child:GetPropertyChangedSignal("Visible"):Connect(QueueTopbar);  -  Edit
-  02:26:48.112  L140 [:Connect(function]:     p24.ChildAdded:Connect(function(p26) -- Line: 148  -  Edit
-  02:26:48.112  L140 [:Connect(]:     p24.ChildAdded:Connect(function(p26) -- Line: 148  -  Edit
-  02:26:48.112  L144 [:Connect(]:             p26:GetPropertyChangedSignal("Visible"):Connect(QueueTopbar);  -  Edit
-  02:26:48.112  L152 [:Connect(]:     p24.ChildRemoved:Connect(QueueTopbar);  -  Edit
-  02:26:48.112  L398 [:Connect(function]:         u54.MouseEnter = p50.MouseEnter:Connect(function() -- Line: 330  -  Edit
-  02:26:48.112  L398 [:Connect(]:         u54.MouseEnter = p50.MouseEnter:Connect(function() -- Line: 330  -  Edit
-  02:26:48.112  L402 [:Connect(function]:         u54.MouseLeave = p50.MouseLeave:Connect(function() -- Line: 333  -  Edit
-  02:26:48.112  L402 [:Connect(]:         u54.MouseLeave = p50.MouseLeave:Connect(function() -- Line: 333  -  Edit
-  02:26:48.112  L406 [:Connect(function]:         u54.SelectionGained = p50.SelectionGained:Connect(function() -- Line: 336  -  Edit
-  02:26:48.112  L406 [:Connect(]:         u54.SelectionGained = p50.SelectionGained:Connect(function() -- Line: 336  -  Edit
-  02:26:48.112  L410 [:Connect(function]:         u54.SelectionLost = p50.SelectionLost:Connect(function() -- Line: 339  -  Edit
-  02:26:48.112  L410 [:Connect(]:         u54.SelectionLost = p50.SelectionLost:Connect(function() -- Line: 339  -  Edit
-  02:26:48.112  L414 [:Connect(function]:         u54.Destroying = p50.Destroying:Connect(function() -- Line: 342  -  Edit
-  02:26:48.112  L414 [:Connect(]:         u54.Destroying = p50.Destroying:Connect(function() -- Line: 342  -  Edit
-  02:26:48.112  L610 [:Connect(function]:         u79.NumberChanged = u79.NumberValue.Changed:Connect(function() -- Line: 482  -  Edit
-  02:26:48.113  L610 [:Connect(]:         u79.NumberChanged = u79.NumberValue.Changed:Connect(function() -- Line: 482  -  Edit
-  02:26:48.113  L1251 [:Connect(function]:                 u149.Activated = u150.Action.Activated:Connect(function() -- Line: 890  -  Edit
-  02:26:48.113  L1251 [:Connect(]:                 u149.Activated = u150.Action.Activated:Connect(function() -- Line: 890  -  Edit
-  02:26:48.113  L1256 [:Connect(function]:                 u149.Destroying = v.Destroying:Connect(function() -- Line: 894  -  Edit
-  02:26:48.113  L1256 [:Connect(]:                 u149.Destroying = v.Destroying:Connect(function() -- Line: 894  -  Edit
-  02:26:48.113  
-SCRIPT: ReplicatedStorage.SharedModules.Others.AssetsByPlace  -  Edit
-  02:26:48.113  CLASS: ModuleScript  -  Edit
-  02:26:48.113  L303 [OnServerEvent]:         RemoteEvent.OnServerEvent:Connect(OnFetch);  -  Edit
-  02:26:48.113  L303 [:Connect(]:         RemoteEvent.OnServerEvent:Connect(OnFetch);  -  Edit
-  02:26:48.113  L304 [:Connect(function]:         Players.PlayerRemoving:Connect(function(p32) -- Line: 248  -  Edit
-  02:26:48.113  L304 [:Connect(]:         Players.PlayerRemoving:Connect(function(p32) -- Line: 248  -  Edit
-  02:26:48.114  
-SCRIPT: ReplicatedStorage.SharedModules.Pets.PetClass  -  Edit
-  02:26:48.114  CLASS: ModuleScript  -  Edit
-  02:26:48.114  L564 [:Connect(function]:     u81.Connections = { Folder:GetAttributeChangedSignal("Target"):Connect(function() -- Line: 549  -  Edit
-  02:26:48.114  L564 [:Connect(]:     u81.Connections = { Folder:GetAttributeChangedSignal("Target"):Connect(function() -- Line: 549  -  Edit
-  02:26:48.114  L688 [:Connect(function]:     u88.UltConnection = u91:GetAttributeChangedSignal("InUlt"):Connect(function() -- Line: 634  -  Edit
-  02:26:48.114  L688 [:Connect(]:     u88.UltConnection = u91:GetAttributeChangedSignal("InUlt"):Connect(function() -- Line: 634  -  Edit
-  02:26:48.114  
-SCRIPT: ReplicatedStorage.SharedModules.Pets.PetBillboardClass  -  Edit
-  02:26:48.114  CLASS: ModuleScript  -  Edit
-  02:26:48.114  L91 [:Connect(]:         u5 = RunService.Heartbeat:Connect(StepDriver);  -  Edit
-  02:26:48.114  L208 [:Connect(]:                 u5 = RunService.Heartbeat:Connect(StepDriver);  -  Edit
-  02:26:48.114  L243 [:Connect(]:             u5 = RunService.Heartbeat:Connect(StepDriver);  -  Edit
-  02:26:48.116  
-SCRIPT: ReplicatedStorage.SharedModules.Pets.PetsController  -  Edit
-  02:26:48.116  CLASS: ModuleScript  -  Edit
-  02:26:48.116  L25 [ReferenceBridge("PET_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("PET_EVENT");  -  Edit
-  02:26:48.116  L559 [:Connect(]:         table.insert(u102.FolderConnections, v103.ChildAdded:Connect(v104));  -  Edit
-  02:26:48.116  L560 [:Connect(]:         table.insert(u102.FolderConnections, v103.ChildRemoved:Connect(v104));  -  Edit
-  02:26:48.116  L1644 [:Connect(function]: UserInputService.InputBegan:Connect(function(p236, p237) -- Line: 1204  -  Edit
-  02:26:48.116  L1644 [:Connect(]: UserInputService.InputBegan:Connect(function(p236, p237) -- Line: 1204  -  Edit
-  02:26:48.116  L1716 [:Connect(function]: UserInputService.InputEnded:Connect(function(p246, p247) -- Line: 1229  -  Edit
-  02:26:48.116  L1716 [:Connect(]: UserInputService.InputEnded:Connect(function(p246, p247) -- Line: 1229  -  Edit
-  02:26:48.116  L2303 [:Connect(]:     u30[u317] = { u317:GetAttributeChangedSignal("PetsArise"):Connect(v321), u317:GetAttributeChangedSignal("Loaded"):Connect(v321) };  -  Edit
-  02:26:48.116  L2306 [:Connect(]: Players.PlayerAdded:Connect(WatchPlayer);  -  Edit
-  02:26:48.116  L2307 [:Connect(function]: Players.PlayerRemoving:Connect(function(p322) -- Line: 1624  -  Edit
-  02:26:48.116  L2307 [:Connect(]: Players.PlayerRemoving:Connect(function(p322) -- Line: 1624  -  Edit
-  02:26:48.116  L2322 [:Connect(function]: __Pets.ChildAdded:Connect(function(p323) -- Line: 1635  -  Edit
-  02:26:48.116  L2322 [:Connect(]: __Pets.ChildAdded:Connect(function(p323) -- Line: 1635  -  Edit
-  02:26:48.116  L2330 [:Connect(function]: __Pets.ChildRemoved:Connect(function(p325) -- Line: 1641  -  Edit
-  02:26:48.116  L2330 [:Connect(]: __Pets.ChildRemoved:Connect(function(p325) -- Line: 1641  -  Edit
-  02:26:48.116  L2365 [:Connect(]: RunService.Heartbeat:Connect(HandleTarget);  -  Edit
-  02:26:48.116  L2366 [:Connect(]: Client.ChildAdded:Connect(SweepGui);  -  Edit
-  02:26:48.116  L2367 [:Connect(function]: RunService.PreRender:Connect(function() -- Line: 1668  -  Edit
-  02:26:48.116  L2367 [:Connect(]: RunService.PreRender:Connect(function() -- Line: 1668  -  Edit
-  02:26:48.116  L2371 [:Connect(]: RunService.Heartbeat:Connect(RenderLoop);  -  Edit
-  02:26:48.118  
-SCRIPT: ReplicatedStorage.SharedModules.Enemies.EnemyController  -  Edit
-  02:26:48.118  CLASS: ModuleScript  -  Edit
-  02:26:48.118  L22 [ReferenceBridge("ENEMY_EVENT")]: local v1 = BridgeNet2.ReferenceBridge("ENEMY_EVENT");  -  Edit
-  02:26:48.118  L1371 [:Connect(function]: EnemyLocal.Changed:Connect(function(p169, p170, p171) -- Line: 928  -  Edit
-  02:26:48.118  L1371 [:Connect(]: EnemyLocal.Changed:Connect(function(p169, p170, p171) -- Line: 928  -  Edit
-  02:26:48.118  L2404 [:Connect(]: CollectionService:GetInstanceAddedSignal("EnemyServer"):Connect(OnServerAdded);  -  Edit
-  02:26:48.118  L2405 [:Connect(function]: CollectionService:GetInstanceRemovedSignal("EnemyServer"):Connect(function(p285) -- Line: 602, Name: OnServerRemoved  -  Edit
-  02:26:48.118  L2405 [:Connect(]: CollectionService:GetInstanceRemovedSignal("EnemyServer"):Connect(function(p285) -- Line: 602, Name: OnServerRemoved  -  Edit
-  02:26:48.118  L2558 [:Connect(]: v1:Connect(OnEnemyEvent);  -  Edit
-  02:26:48.118  L2559 [:Connect(]: RunService.Heartbeat:Connect(RenderLoop);  -  Edit
-  02:26:48.119  
-SCRIPT: ReplicatedStorage.SharedModules.Enemies.EnemyClass  -  Edit
-  02:26:48.119  CLASS: ModuleScript  -  Edit
-  02:26:48.119  L391 [:Connect(function]:     u53.Connection = Server.AttributeChanged:Connect(function(p61) -- Line: 380  -  Edit
-  02:26:48.119  L391 [:Connect(]:     u53.Connection = Server.AttributeChanged:Connect(function(p61) -- Line: 380  -  Edit
-  02:26:48.120  
-SCRIPT: ReplicatedStorage.SharedModules.Enemies.EnemyLocal  -  Edit
-  02:26:48.120  CLASS: ModuleScript  -  Edit
-  02:26:48.120  L176 [:Connect(function]:         u35 = u33:GetAttributeChangedSignal("Arised"):Connect(function() -- Line: 148  -  Edit
-  02:26:48.120  L176 [:Connect(]:         u35 = u33:GetAttributeChangedSignal("Arised"):Connect(function() -- Line: 148  -  Edit
-  02:26:48.120  L188 [:Connect(function]:     local v39 = u6.Changed:Connect(function(p36, p37, p38) -- Line: 140  -  Edit
-  02:26:48.120  L188 [:Connect(]:     local v39 = u6.Changed:Connect(function(p36, p37, p38) -- Line: 140  -  Edit
-  02:26:48.120  
-SCRIPT: ReplicatedStorage.SharedModules.Mounts.FlyingModule  -  Edit
-  02:26:48.120  CLASS: ModuleScript  -  Edit
-  02:26:48.120  L117 [:Connect(function]:     u21.maid:GiveTask(Model:GetAttributeChangedSignal("Destroying"):Connect(function() -- Line: 121  -  Edit
-  02:26:48.120  L117 [:Connect(]:     u21.maid:GiveTask(Model:GetAttributeChangedSignal("Destroying"):Connect(function() -- Line: 121  -  Edit
-  02:26:48.120  L121 [:Connect(function]:     u21.maid:GiveTask(Model.AncestryChanged:Connect(function(p22, p23) -- Line: 124  -  Edit
-  02:26:48.120  L121 [:Connect(]:     u21.maid:GiveTask(Model.AncestryChanged:Connect(function(p22, p23) -- Line: 124  -  Edit
-  02:26:48.120  L127 [:Connect(function]:     u21.maid:GiveTask(u21.Humanoid.Died:Connect(function() -- Line: 129  -  Edit
-  02:26:48.120  L127 [:Connect(]:     u21.maid:GiveTask(u21.Humanoid.Died:Connect(function() -- Line: 129  -  Edit
-  02:26:48.121  L131 [:Connect(function]:     u21.maid:GiveTask(u21.Humanoid.Seated:Connect(function(p24) -- Line: 132  -  Edit
-  02:26:48.121  L131 [:Connect(]:     u21.maid:GiveTask(u21.Humanoid.Seated:Connect(function(p24) -- Line: 132  -  Edit
-  02:26:48.121  L137 [:Connect(function]:     u21.maid:GiveTask(RunService.Heartbeat:Connect(function(p25) -- Line: 137  -  Edit
-  02:26:48.121  L137 [:Connect(]:     u21.maid:GiveTask(RunService.Heartbeat:Connect(function(p25) -- Line: 137  -  Edit
-  02:26:48.121  
-SCRIPT: ReplicatedStorage.SharedModules.Mounts.GroundModule  -  Edit
-  02:26:48.121  CLASS: ModuleScript  -  Edit
-  02:26:48.121  L128 [:Connect(function]:     u23.maid:GiveTask(Model:GetAttributeChangedSignal("Destroying"):Connect(function() -- Line: 116  -  Edit
-  02:26:48.121  L128 [:Connect(]:     u23.maid:GiveTask(Model:GetAttributeChangedSignal("Destroying"):Connect(function() -- Line: 116  -  Edit
-  02:26:48.121  L132 [:Connect(function]:     u23.maid:GiveTask(Model.AncestryChanged:Connect(function(p25, p26) -- Line: 119  -  Edit
-  02:26:48.121  L132 [:Connect(]:     u23.maid:GiveTask(Model.AncestryChanged:Connect(function(p25, p26) -- Line: 119  -  Edit
-  02:26:48.121  L138 [:Connect(function]:     u23.maid:GiveTask(Humanoid.Died:Connect(function() -- Line: 124  -  Edit
-  02:26:48.121  L138 [:Connect(]:     u23.maid:GiveTask(Humanoid.Died:Connect(function() -- Line: 124  -  Edit
-  02:26:48.121  L142 [:Connect(function]:     u23.maid:GiveTask(Humanoid.Seated:Connect(function(p27) -- Line: 127  -  Edit
-  02:26:48.121  L142 [:Connect(]:     u23.maid:GiveTask(Humanoid.Seated:Connect(function(p27) -- Line: 127  -  Edit
-  02:26:48.121  L148 [:Connect(function]:     u23.maid:GiveTask(RunService.Heartbeat:Connect(function(p28) -- Line: 132  -  Edit
-  02:26:48.121  L148 [:Connect(]:     u23.maid:GiveTask(RunService.Heartbeat:Connect(function(p28) -- Line: 132  -  Edit
-  02:26:48.122  
-SCRIPT: ReplicatedStorage.SharedModules.Mounts.AquaticModule  -  Edit
-  02:26:48.122  CLASS: ModuleScript  -  Edit
-  02:26:48.122  L480 [:Connect(function]:     u95.Maid:GiveTask(u95.Seat:GetPropertyChangedSignal("Occupant"):Connect(function() -- Line: 342  -  Edit
-  02:26:48.122  L480 [:Connect(]:     u95.Maid:GiveTask(u95.Seat:GetPropertyChangedSignal("Occupant"):Connect(function() -- Line: 342  -  Edit
-  02:26:48.122  L484 [:Connect(function]:     u95.Maid:GiveTask(u95.Boat:GetAttributeChangedSignal("Destroying"):Connect(function() -- Line: 345  -  Edit
-  02:26:48.122  L484 [:Connect(]:     u95.Maid:GiveTask(u95.Boat:GetAttributeChangedSignal("Destroying"):Connect(function() -- Line: 345  -  Edit
-  02:26:48.122  L807 [:Connect(function]:     u130.maid:GiveTask(RunService.Heartbeat:Connect(function(p135) -- Line: 610  -  Edit
-  02:26:48.122  L807 [:Connect(]:     u130.maid:GiveTask(RunService.Heartbeat:Connect(function(p135) -- Line: 610  -  Edit
-  02:26:48.124  
-SCRIPT: ReplicatedStorage.Effects.GenericEffects  -  Edit
-  02:26:48.124  CLASS: ModuleScript  -  Edit
-  02:26:48.124  L587 [:Connect(function]:         u53.CFrameChanged = u53.CFrameValue:GetAttributeChangedSignal("Value"):Connect(function() -- Line: 625  -  Edit
-  02:26:48.124  L587 [:Connect(]:         u53.CFrameChanged = u53.CFrameValue:GetAttributeChangedSignal("Value"):Connect(function() -- Line: 625  -  Edit
-  02:26:48.124  L650 [:Connect(function]:                     u6[u55.Effect] = RunService.RenderStepped:Connect(function(p57) -- Line: 731  -  Edit
-  02:26:48.124  L650 [:Connect(]:                     u6[u55.Effect] = RunService.RenderStepped:Connect(function(p57) -- Line: 731  -  Edit
-  02:26:48.124  L668 [:Connect(function]:                 local v60 = RunService.RenderStepped:Connect(function(p59) -- Line: 699  -  Edit
-  02:26:48.124  L668 [:Connect(]:                 local v60 = RunService.RenderStepped:Connect(function(p59) -- Line: 699  -  Edit
-  02:26:48.125  
-SCRIPT: ReplicatedStorage.Effects.UtilityEffects  -  Edit
-  02:26:48.125  CLASS: ModuleScript  -  Edit
-  02:26:48.125  L134 [:Connect(function]:                     u34 = (v21 and RunService2.Stepped or RunService2.RenderStepped):Connect(function() -- Line: 155  -  Edit
-  02:26:48.125  L134 [:Connect(]:                     u34 = (v21 and RunService2.Stepped or RunService2.RenderStepped):Connect(function() -- Line: 155  -  Edit
-  02:26:48.125  L566 [:Connect(function]:                 u126 = RunService.RenderStepped:Connect(function() -- Line: 584  -  Edit
-  02:26:48.125  L566 [:Connect(]:                 u126 = RunService.RenderStepped:Connect(function() -- Line: 584  -  Edit
-  02:26:48.125  L654 [:Connect(function]:                 u144 = RunService.RenderStepped:Connect(function() -- Line: 676  -  Edit
-  02:26:48.125  L654 [:Connect(]:                 u144 = RunService.RenderStepped:Connect(function() -- Line: 676  -  Edit
-  02:26:48.125  L874 [:Connect(function]:     u169.Destroyin = u169.PlacePart.Destroying:Connect(function() -- Line: 872  -  Edit
-  02:26:48.125  L874 [:Connect(]:     u169.Destroyin = u169.PlacePart.Destroying:Connect(function() -- Line: 872  -  Edit
-  02:26:48.125  L966 [:Connect(function]:     u169.UpdateVisual = RunService.RenderStepped:Connect(function(p185) -- Line: 981  -  Edit
-  02:26:48.125  L966 [:Connect(]:     u169.UpdateVisual = RunService.RenderStepped:Connect(function(p185) -- Line: 981  -  Edit
-  02:26:48.126  
-SCRIPT: ReplicatedStorage.Effects.Bezier  -  Edit
-  02:26:48.126  CLASS: ModuleScript  -  Edit
-  02:26:48.126  L52 [:Connect(function]:         local u15 = p11.Changed:Connect(function(p14) -- Line: 84  -  Edit
-  02:26:48.126  L52 [:Connect(]:         local u15 = p11.Changed:Connect(function(p14) -- Line: 84  -  Edit
-  02:26:48.126  L58 [:Connect(function]:         local v18 = p11.AncestryChanged:Connect(function(p16, p17) -- Line: 91  -  Edit
-  02:26:48.126  L58 [:Connect(]:         local v18 = p11.AncestryChanged:Connect(function(p16, p17) -- Line: 91  -  Edit
-  02:26:48.126  L338 [:Connect(function]:         u60.Changed:Connect(function(p62) -- Line: 493  -  Edit
-  02:26:48.126  L338 [:Connect(]:         u60.Changed:Connect(function(p62) -- Line: 493  -  Edit
-  02:26:48.126  L342 [:Connect(function]:                     u61 = NumberValue.Changed:Connect(function(p63) -- Line: 497  -  Edit
-  02:26:48.126  L342 [:Connect(]:                     u61 = NumberValue.Changed:Connect(function(p63) -- Line: 497  -  Edit
-  02:26:48.126  L396 [:Connect(function]:         u69.Changed:Connect(function(p71) -- Line: 554  -  Edit
-  02:26:48.126  L396 [:Connect(]:         u69.Changed:Connect(function(p71) -- Line: 554  -  Edit
-  02:26:48.126  L400 [:Connect(function]:                     u70 = NumberValue.Changed:Connect(function(p72) -- Line: 558  -  Edit
-  02:26:48.126  L400 [:Connect(]:                     u70 = NumberValue.Changed:Connect(function(p72) -- Line: 558  -  Edit
-  02:26:48.127  
-SCRIPT: ReplicatedStorage.Effects.HallPower  -  Edit
-  02:26:48.127  CLASS: ModuleScript  -  Edit
-  02:26:48.127  L212 [:Connect(function]:         u33 = RunService.RenderStepped:Connect(function(p34) -- Line: 279  -  Edit
-  02:26:48.127  L212 [:Connect(]:         u33 = RunService.RenderStepped:Connect(function(p34) -- Line: 279  -  Edit
-  02:26:48.127  L283 [:Connect(function]:     u44 = RunService.RenderStepped:Connect(function(p45) -- Line: 279  -  Edit
-  02:26:48.127  L283 [:Connect(]:     u44 = RunService.RenderStepped:Connect(function(p45) -- Line: 279  -  Edit
-  02:26:48.127  L353 [:Connect(function]:     u56 = RunService.RenderStepped:Connect(function(p57) -- Line: 279  -  Edit
-  02:26:48.127  L353 [:Connect(]:     u56 = RunService.RenderStepped:Connect(function(p57) -- Line: 279  -  Edit
-  02:26:48.129  
-SCRIPT: ReplicatedStorage.Effects.ArchitectAura  -  Edit
-  02:26:48.129  CLASS: ModuleScript  -  Edit
-  02:26:48.129  L1324 [:Connect(function]:     u169:GetAttributeChangedSignal("ArchitectAura"):Connect(function() -- Line: 425  -  Edit
-  02:26:48.129  L1324 [:Connect(]:     u169:GetAttributeChangedSignal("ArchitectAura"):Connect(function() -- Line: 425  -  Edit
-  02:26:48.129  L1328 [:Connect(function]:     u169.AncestryChanged:Connect(function(p170, p171) -- Line: 428  -  Edit
-  02:26:48.129  L1328 [:Connect(]:     u169.AncestryChanged:Connect(function(p170, p171) -- Line: 428  -  Edit
-  02:26:48.129  L1392 [:Connect(function]:     Players.PlayerAdded:Connect(function(p178) -- Line: 475, Name: onPlayer  -  Edit
-  02:26:48.129  L1392 [:Connect(]:     Players.PlayerAdded:Connect(function(p178) -- Line: 475, Name: onPlayer  -  Edit
-  02:26:48.129  L1394 [:Connect(]:         p178.CharacterAdded:Connect(Track);  -  Edit
-  02:26:48.129  L1402 [:Connect(]:         v.CharacterAdded:Connect(Track);  -  Edit
-  02:26:48.130  
-SCRIPT: ReplicatedStorage.Effects.TelegraphFX  -  Edit
-  02:26:48.130  CLASS: ModuleScript  -  Edit
-  02:26:48.131  L2133 [:Connect(]:         u8 = RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.131  
-SCRIPT: ReplicatedStorage.Effects.BoatWake  -  Edit
-  02:26:48.131  CLASS: ModuleScript  -  Edit
-  02:26:48.131  L920 [:Connect(function]:                     table.insert(Connections, PropertyChangedSignal:Connect(function() -- Line: 472  -  Edit
-  02:26:48.131  L920 [:Connect(]:                     table.insert(Connections, PropertyChangedSignal:Connect(function() -- Line: 472  -  Edit
-  02:26:48.131  L976 [:Connect(function]:     table.insert(v182.Connections, u181.Destroying:Connect(function() -- Line: 514  -  Edit
-  02:26:48.131  L976 [:Connect(]:     table.insert(v182.Connections, u181.Destroying:Connect(function() -- Line: 514  -  Edit
-  02:26:48.131  L1174 [:Connect(function]:         u206 = u205:GetAttributeChangedSignal("BoatType"):Connect(function() -- Line: 691  -  Edit
-  02:26:48.131  L1174 [:Connect(]:         u206 = u205:GetAttributeChangedSignal("BoatType"):Connect(function() -- Line: 691  -  Edit
-  02:26:48.131  L1189 [:Connect(]:     __Mounts.ChildAdded:Connect(Watch);  -  Edit
-  02:26:48.132  L1190 [:Connect(]:     __Mounts.ChildRemoved:Connect(u7.Detach);  -  Edit
-  02:26:48.132  L1191 [:Connect(function]:     RunService.Heartbeat:Connect(function(p207) -- Line: 705  -  Edit
-  02:26:48.132  L1191 [:Connect(]:     RunService.Heartbeat:Connect(function(p207) -- Line: 705  -  Edit
-  02:26:48.133  
-SCRIPT: ReplicatedStorage.Effects.ApexAura  -  Edit
-  02:26:48.133  CLASS: ModuleScript  -  Edit
-  02:26:48.133  L432 [:Connect(]:     RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.133  L473 [:Connect(]:         RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.133  L506 [:Connect(function]:     u73:GetAttributeChangedSignal("ApexRing"):Connect(function() -- Line: 403  -  Edit
-  02:26:48.133  L506 [:Connect(]:     u73:GetAttributeChangedSignal("ApexRing"):Connect(function() -- Line: 403  -  Edit
-  02:26:48.133  L510 [:Connect(function]:     u73:GetAttributeChangedSignal("ApexTitle"):Connect(function() -- Line: 406  -  Edit
-  02:26:48.133  L510 [:Connect(]:     u73:GetAttributeChangedSignal("ApexTitle"):Connect(function() -- Line: 406  -  Edit
-  02:26:48.133  L514 [:Connect(function]:     u73.AncestryChanged:Connect(function(p74, p75) -- Line: 409  -  Edit
-  02:26:48.133  L514 [:Connect(]:     u73.AncestryChanged:Connect(function(p74, p75) -- Line: 409  -  Edit
-  02:26:48.133  L634 [:Connect(]:         RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.133  L645 [:Connect(function]:     Players.PlayerAdded:Connect(function(p92) -- Line: 488, Name: onPlayer  -  Edit
-  02:26:48.133  L645 [:Connect(]:     Players.PlayerAdded:Connect(function(p92) -- Line: 488, Name: onPlayer  -  Edit
-  02:26:48.133  L647 [:Connect(]:         p92.CharacterAdded:Connect(Track);  -  Edit
-  02:26:48.133  L655 [:Connect(]:         v.CharacterAdded:Connect(Track);  -  Edit
-  02:26:48.134  
-SCRIPT: ReplicatedStorage.Effects.VeteranAura  -  Edit
-  02:26:48.134  CLASS: ModuleScript  -  Edit
-  02:26:48.134  L660 [:Connect(]:     RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.134  L710 [:Connect(]:         RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.134  L783 [:Connect(function]:     u123:GetAttributeChangedSignal(TIER_ATTRIBUTE):Connect(function() -- Line: 505  -  Edit
-  02:26:48.134  L783 [:Connect(]:     u123:GetAttributeChangedSignal(TIER_ATTRIBUTE):Connect(function() -- Line: 505  -  Edit
-  02:26:48.134  L787 [:Connect(function]:     u123:GetAttributeChangedSignal(CREATOR_ATTRIBUTE):Connect(function() -- Line: 508  -  Edit
-  02:26:48.134  L787 [:Connect(]:     u123:GetAttributeChangedSignal(CREATOR_ATTRIBUTE):Connect(function() -- Line: 508  -  Edit
-  02:26:48.134  L791 [:Connect(function]:     u123.AncestryChanged:Connect(function(p124, p125) -- Line: 511  -  Edit
-  02:26:48.134  L791 [:Connect(]:     u123.AncestryChanged:Connect(function(p124, p125) -- Line: 511  -  Edit
-  02:26:48.134  L916 [:Connect(]:         RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.134  L927 [:Connect(function]:     Players.PlayerAdded:Connect(function(p142) -- Line: 572, Name: onPlayer  -  Edit
-  02:26:48.134  L927 [:Connect(]:     Players.PlayerAdded:Connect(function(p142) -- Line: 572, Name: onPlayer  -  Edit
-  02:26:48.134  L929 [:Connect(]:         p142.CharacterAdded:Connect(Track);  -  Edit
-  02:26:48.134  L937 [:Connect(]:         v.CharacterAdded:Connect(Track);  -  Edit
-  02:26:48.135  
-SCRIPT: ReplicatedStorage.Effects.RankAura  -  Edit
-  02:26:48.135  CLASS: ModuleScript  -  Edit
-  02:26:48.135  L772 [:Connect(]:     RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.135  L810 [:Connect(]:         RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.135  L866 [:Connect(function]:         u135:GetAttributeChangedSignal(v):Connect(function() -- Line: 570  -  Edit
-  02:26:48.135  L866 [:Connect(]:         u135:GetAttributeChangedSignal(v):Connect(function() -- Line: 570  -  Edit
-  02:26:48.135  L911 [:Connect(function]:     u135.CharacterAdded:Connect(function(u142) -- Line: 574, Name: onCharacter  -  Edit
-  02:26:48.135  L911 [:Connect(]:     u135.CharacterAdded:Connect(function(u142) -- Line: 574, Name: onCharacter  -  Edit
-  02:26:48.135  L913 [:Connect(function]:         u142.AncestryChanged:Connect(function(p143, p144) -- Line: 575  -  Edit
-  02:26:48.135  L913 [:Connect(]:         u142.AncestryChanged:Connect(function(p143, p144) -- Line: 575  -  Edit
-  02:26:48.135  L932 [:Connect(function]:         Character.AncestryChanged:Connect(function(p147, p148) -- Line: 575  -  Edit
-  02:26:48.135  L932 [:Connect(]:         Character.AncestryChanged:Connect(function(p147, p148) -- Line: 575  -  Edit
-  02:26:48.135  L1088 [:Connect(]:         RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.135  L1099 [:Connect(]:     Players.PlayerAdded:Connect(Track);  -  Edit
-  02:26:48.135  
-SCRIPT: ReplicatedStorage.Effects.Ults.Freeza  -  Edit
-  02:26:48.135  CLASS: ModuleScript  -  Edit
-  02:26:48.136  L37 [:Connect(function]:     u10 = RunService.RenderStepped:Connect(function(p12) -- Line: 43  -  Edit
-  02:26:48.136  L37 [:Connect(]:     u10 = RunService.RenderStepped:Connect(function(p12) -- Line: 43  -  Edit
-  02:26:48.136  L58 [:Connect(function]:     u10 = RunService.RenderStepped:Connect(function(p15) -- Line: 71  -  Edit
-  02:26:48.136  L58 [:Connect(]:     u10 = RunService.RenderStepped:Connect(function(p15) -- Line: 71  -  Edit
-  02:26:48.136  L101 [:Connect(function]:     u20 = RunService.RenderStepped:Connect(function(p23) -- Line: 121  -  Edit
-  02:26:48.136  L101 [:Connect(]:     u20 = RunService.RenderStepped:Connect(function(p23) -- Line: 121  -  Edit
-  02:26:48.137  
-SCRIPT: ReplicatedStorage.Effects.Ults.Jolyne  -  Edit
-  02:26:48.137  CLASS: ModuleScript  -  Edit
-  02:26:48.137  L63 [:Connect(function]:     u12 = v13.Completed:Connect(function() -- Line: 79  -  Edit
-  02:26:48.137  L63 [:Connect(]:     u12 = v13.Completed:Connect(function() -- Line: 79  -  Edit
-  02:26:48.137  
-SCRIPT: ReplicatedStorage.Effects.Ults.Josuke  -  Edit
-  02:26:48.137  CLASS: ModuleScript  -  Edit
-  02:26:48.137  L63 [:Connect(function]:     u12 = v13.Completed:Connect(function() -- Line: 78  -  Edit
-  02:26:48.137  L63 [:Connect(]:     u12 = v13.Completed:Connect(function() -- Line: 78  -  Edit
-  02:26:48.137  
-SCRIPT: ReplicatedStorage.Effects.Ults.Jotaro  -  Edit
-  02:26:48.137  CLASS: ModuleScript  -  Edit
-  02:26:48.137  L63 [:Connect(function]:     u12 = v13.Completed:Connect(function() -- Line: 80  -  Edit
-  02:26:48.137  L63 [:Connect(]:     u12 = v13.Completed:Connect(function() -- Line: 80  -  Edit
-  02:26:48.138  
-SCRIPT: ReplicatedStorage.Effects.Ults.Pucci  -  Edit
-  02:26:48.138  CLASS: ModuleScript  -  Edit
-  02:26:48.138  L63 [:Connect(function]:     u12 = v13.Completed:Connect(function() -- Line: 78  -  Edit
-  02:26:48.138  L63 [:Connect(]:     u12 = v13.Completed:Connect(function() -- Line: 78  -  Edit
-  02:26:48.138  
-SCRIPT: ReplicatedStorage.Effects.Ults.Diavolo  -  Edit
-  02:26:48.138  CLASS: ModuleScript  -  Edit
-  02:26:48.138  L63 [:Connect(function]:     u12 = v13.Completed:Connect(function() -- Line: 79  -  Edit
-  02:26:48.138  L63 [:Connect(]:     u12 = v13.Completed:Connect(function() -- Line: 79  -  Edit
-  02:26:48.138  
-SCRIPT: ReplicatedStorage.Effects.Ults.Naruto  -  Edit
-  02:26:48.138  CLASS: ModuleScript  -  Edit
-  02:26:48.138  L72 [:Connect(function]:     u12 = RunService.Heartbeat:Connect(function(p13) -- Line: 80  -  Edit
-  02:26:48.138  L72 [:Connect(]:     u12 = RunService.Heartbeat:Connect(function(p13) -- Line: 80  -  Edit
-  02:26:48.138  
-SCRIPT: ReplicatedStorage.Effects.Ults.AntQueen  -  Edit
-  02:26:48.138  CLASS: ModuleScript  -  Edit
-  02:26:48.138  L50 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p12) -- Line: 54  -  Edit
-  02:26:48.139  L50 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p12) -- Line: 54  -  Edit
-  02:26:48.139  
-SCRIPT: ReplicatedStorage.Effects.Ults.Beru  -  Edit
-  02:26:48.139  CLASS: ModuleScript  -  Edit
-  02:26:48.139  L50 [:Connect(function]:         u8 = RunService.RenderStepped:Connect(function(p10) -- Line: 58  -  Edit
-  02:26:48.139  L50 [:Connect(]:         u8 = RunService.RenderStepped:Connect(function(p10) -- Line: 58  -  Edit
-  02:26:48.139  L137 [:Connect(function]:     u12 = RunService.RenderStepped:Connect(function(p17) -- Line: 141  -  Edit
-  02:26:48.139  L137 [:Connect(]:     u12 = RunService.RenderStepped:Connect(function(p17) -- Line: 141  -  Edit
-  02:26:48.139  
-SCRIPT: ReplicatedStorage.Effects.Ults.Denji  -  Edit
-  02:26:48.139  CLASS: ModuleScript  -  Edit
-  02:26:48.139  L94 [:Connect(function]:         u20 = RunService.Stepped:Connect(function(p21, p22) -- Line: 107  -  Edit
-  02:26:48.139  L94 [:Connect(]:         u20 = RunService.Stepped:Connect(function(p21, p22) -- Line: 107  -  Edit
-  02:26:48.139  
-SCRIPT: ReplicatedStorage.Effects.Ults.Tornado  -  Edit
-  02:26:48.139  CLASS: ModuleScript  -  Edit
-  02:26:48.139  L58 [:Connect(function]:         v8.Completed:Connect(function() -- Line: 59  -  Edit
-  02:26:48.139  L58 [:Connect(]:         v8.Completed:Connect(function() -- Line: 59  -  Edit
-  02:26:48.140  
-SCRIPT: ReplicatedStorage.Effects.Ults.Aira  -  Edit
-  02:26:48.140  CLASS: ModuleScript  -  Edit
-  02:26:48.140  L90 [:Connect(function]:             u20 = RunService.Stepped:Connect(function(p21, p22) -- Line: 107  -  Edit
-  02:26:48.140  L90 [:Connect(]:             u20 = RunService.Stepped:Connect(function(p21, p22) -- Line: 107  -  Edit
-  02:26:48.140  
-SCRIPT: ReplicatedStorage.Effects.Ults.Asta  -  Edit
-  02:26:48.140  CLASS: ModuleScript  -  Edit
-  02:26:48.140  L54 [:Connect(function]:         u9 = RunService.RenderStepped:Connect(function(p10) -- Line: 61  -  Edit
-  02:26:48.140  L54 [:Connect(]:         u9 = RunService.RenderStepped:Connect(function(p10) -- Line: 61  -  Edit
-  02:26:48.140  
-SCRIPT: ReplicatedStorage.Effects.Ults.Goto  -  Edit
-  02:26:48.140  CLASS: ModuleScript  -  Edit
-  02:26:48.140  L87 [:Connect(function]:     u7 = RunService.RenderStepped:Connect(function(p12) -- Line: 87  -  Edit
-  02:26:48.140  L87 [:Connect(]:     u7 = RunService.RenderStepped:Connect(function(p12) -- Line: 87  -  Edit
-  02:26:48.141  
-SCRIPT: ReplicatedStorage.Effects.Ults.Shion  -  Edit
-  02:26:48.141  CLASS: ModuleScript  -  Edit
-  02:26:48.141  L49 [:Connect(function]:     local u12 = RunService.RenderStepped:Connect(function(p11) -- Line: 61  -  Edit
-  02:26:48.141  L49 [:Connect(]:     local u12 = RunService.RenderStepped:Connect(function(p11) -- Line: 61  -  Edit
-  02:26:48.141  
-SCRIPT: ReplicatedStorage.Effects.Ults.Benimaru  -  Edit
-  02:26:48.141  CLASS: ModuleScript  -  Edit
-  02:26:48.141  L31 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p11) -- Line: 38  -  Edit
-  02:26:48.141  L31 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p11) -- Line: 38  -  Edit
-  02:26:48.141  L52 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p14) -- Line: 66  -  Edit
-  02:26:48.141  L52 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p14) -- Line: 66  -  Edit
-  02:26:48.141  
-SCRIPT: ReplicatedStorage.Effects.Ults.SummerBeru  -  Edit
-  02:26:48.141  CLASS: ModuleScript  -  Edit
-  02:26:48.142  L50 [:Connect(function]:         u8 = RunService.RenderStepped:Connect(function(p10) -- Line: 58  -  Edit
-  02:26:48.142  L50 [:Connect(]:         u8 = RunService.RenderStepped:Connect(function(p10) -- Line: 58  -  Edit
-  02:26:48.142  L137 [:Connect(function]:     u12 = RunService.RenderStepped:Connect(function(p17) -- Line: 141  -  Edit
-  02:26:48.142  L137 [:Connect(]:     u12 = RunService.RenderStepped:Connect(function(p17) -- Line: 141  -  Edit
-  02:26:48.143  
-SCRIPT: ReplicatedStorage.Effects.Ults.Mikasa  -  Edit
-  02:26:48.143  CLASS: ModuleScript  -  Edit
-  02:26:48.143  L54 [:Connect(function]:                 v8.Completed:Connect(function() -- Line: 60  -  Edit
-  02:26:48.143  L54 [:Connect(]:                 v8.Completed:Connect(function() -- Line: 60  -  Edit
-  02:26:48.143  
-SCRIPT: ReplicatedStorage.Effects.Ults.ABeast  -  Edit
-  02:26:48.143  CLASS: ModuleScript  -  Edit
-  02:26:48.143  L75 [:Connect(function]:     local v12 = NumberValue.Changed:Connect(function(p10) -- Line: 82  -  Edit
-  02:26:48.143  L75 [:Connect(]:     local v12 = NumberValue.Changed:Connect(function(p10) -- Line: 82  -  Edit
-  02:26:48.143  
-SCRIPT: ReplicatedStorage.Effects.Ults.Stark  -  Edit
-  02:26:48.143  CLASS: ModuleScript  -  Edit
-  02:26:48.143  L54 [:Connect(function]:         u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 60  -  Edit
-  02:26:48.143  L54 [:Connect(]:         u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 60  -  Edit
-  02:26:48.143  
-SCRIPT: ReplicatedStorage.Effects.Ults.Ubel  -  Edit
-  02:26:48.143  CLASS: ModuleScript  -  Edit
-  02:26:48.143  L49 [:Connect(function]:     u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 55  -  Edit
-  02:26:48.143  L49 [:Connect(]:     u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 55  -  Edit
-  02:26:48.143  
-SCRIPT: ReplicatedStorage.Effects.Ults.Himmel  -  Edit
-  02:26:48.144  CLASS: ModuleScript  -  Edit
-  02:26:48.144  L46 [:Connect(function]:     u6 = RunService.RenderStepped:Connect(function(p7) -- Line: 51  -  Edit
-  02:26:48.144  L46 [:Connect(]:     u6 = RunService.RenderStepped:Connect(function(p7) -- Line: 51  -  Edit
-  02:26:48.144  
-SCRIPT: ReplicatedStorage.Effects.Ults.StoneStark  -  Edit
-  02:26:48.144  CLASS: ModuleScript  -  Edit
-  02:26:48.144  L54 [:Connect(function]:         u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 60  -  Edit
-  02:26:48.144  L54 [:Connect(]:         u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 60  -  Edit
-  02:26:48.144  
-SCRIPT: ReplicatedStorage.Effects.Ults.Raphtalia  -  Edit
-  02:26:48.144  CLASS: ModuleScript  -  Edit
-  02:26:48.144  L54 [:Connect(function]:         u9 = RunService.RenderStepped:Connect(function(p10) -- Line: 58  -  Edit
-  02:26:48.144  L54 [:Connect(]:         u9 = RunService.RenderStepped:Connect(function(p10) -- Line: 58  -  Edit
-  02:26:48.144  L94 [:Connect(function]:         u14 = RunService.RenderStepped:Connect(function(p15) -- Line: 98  -  Edit
-  02:26:48.144  L94 [:Connect(]:         u14 = RunService.RenderStepped:Connect(function(p15) -- Line: 98  -  Edit
-  02:26:48.145  
-SCRIPT: ReplicatedStorage.Effects.Ults.Arima  -  Edit
-  02:26:48.145  CLASS: ModuleScript  -  Edit
-  02:26:48.145  L31 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p11) -- Line: 38  -  Edit
-  02:26:48.145  L31 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p11) -- Line: 38  -  Edit
-  02:26:48.145  L52 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p14) -- Line: 66  -  Edit
-  02:26:48.145  L52 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p14) -- Line: 66  -  Edit
-  02:26:48.145  
-SCRIPT: ReplicatedStorage.Effects.Ults.Beerus  -  Edit
-  02:26:48.145  CLASS: ModuleScript  -  Edit
-  02:26:48.145  L41 [:Connect(function]:     u10 = RunService.RenderStepped:Connect(function(p12) -- Line: 46  -  Edit
-  02:26:48.145  L41 [:Connect(]:     u10 = RunService.RenderStepped:Connect(function(p12) -- Line: 46  -  Edit
-  02:26:48.145  L62 [:Connect(function]:     u10 = RunService.RenderStepped:Connect(function(p15) -- Line: 74  -  Edit
-  02:26:48.145  L62 [:Connect(]:     u10 = RunService.RenderStepped:Connect(function(p15) -- Line: 74  -  Edit
-  02:26:48.145  L105 [:Connect(function]:     u20 = RunService.RenderStepped:Connect(function(p23) -- Line: 124  -  Edit
-  02:26:48.145  L105 [:Connect(]:     u20 = RunService.RenderStepped:Connect(function(p23) -- Line: 124  -  Edit
-  02:26:48.145  
-SCRIPT: ReplicatedStorage.Effects.Ults.Amon  -  Edit
-  02:26:48.145  CLASS: ModuleScript  -  Edit
-  02:26:48.145  L46 [:Connect(function]:     u6 = RunService.RenderStepped:Connect(function(p7) -- Line: 51  -  Edit
-  02:26:48.145  L46 [:Connect(]:     u6 = RunService.RenderStepped:Connect(function(p7) -- Line: 51  -  Edit
-  02:26:48.146  
-SCRIPT: ReplicatedStorage.Effects.Ults.Delta  -  Edit
-  02:26:48.146  CLASS: ModuleScript  -  Edit
-  02:26:48.146  L46 [:Connect(function]:     v11:GetMarkerReachedSignal("Punch"):Connect(function() -- Line: 50  -  Edit
-  02:26:48.146  L46 [:Connect(]:     v11:GetMarkerReachedSignal("Punch"):Connect(function() -- Line: 50  -  Edit
-  02:26:48.146  L50 [:Connect(function]:     v11:GetMarkerReachedSignal("Kick"):Connect(function() -- Line: 53  -  Edit
-  02:26:48.146  L50 [:Connect(]:     v11:GetMarkerReachedSignal("Kick"):Connect(function() -- Line: 53  -  Edit
-  02:26:48.146  
-SCRIPT: ReplicatedStorage.Effects.Ults.HLGunhee  -  Edit
-  02:26:48.146  CLASS: ModuleScript  -  Edit
-  02:26:48.146  L58 [:Connect(function]:     u17 = RunService.RenderStepped:Connect(function(p18) -- Line: 66  -  Edit
-  02:26:48.146  L58 [:Connect(]:     u17 = RunService.RenderStepped:Connect(function(p18) -- Line: 66  -  Edit
-  02:26:48.146  L138 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p26) -- Line: 143  -  Edit
-  02:26:48.146  L138 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p26) -- Line: 143  -  Edit
-  02:26:48.146  
-SCRIPT: ReplicatedStorage.Effects.Ults.HLIgris  -  Edit
-  02:26:48.146  CLASS: ModuleScript  -  Edit
-  02:26:48.146  L52 [:Connect(function]:     u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 58  -  Edit
-  02:26:48.146  L52 [:Connect(]:     u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 58  -  Edit
-  02:26:48.146  
-SCRIPT: ReplicatedStorage.Effects.Ults.HLAndre  -  Edit
-  02:26:48.146  CLASS: ModuleScript  -  Edit
-  02:26:48.146  L76 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p14) -- Line: 71  -  Edit
-  02:26:48.146  L76 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p14) -- Line: 71  -  Edit
-  02:26:48.146  
-SCRIPT: ReplicatedStorage.Effects.Ults.Kei  -  Edit
-  02:26:48.146  CLASS: ModuleScript  -  Edit
-  02:26:48.146  L58 [:Connect(function]:         v8.Completed:Connect(function() -- Line: 59  -  Edit
-  02:26:48.146  L58 [:Connect(]:         v8.Completed:Connect(function() -- Line: 59  -  Edit
-  02:26:48.147  
-SCRIPT: ReplicatedStorage.Effects.Ults.Gowther  -  Edit
-  02:26:48.147  CLASS: ModuleScript  -  Edit
-  02:26:48.147  L59 [:Connect(function]:             local v13 = NumberValue.Changed:Connect(function(p11) -- Line: 62  -  Edit
-  02:26:48.147  L59 [:Connect(]:             local v13 = NumberValue.Changed:Connect(function(p11) -- Line: 62  -  Edit
-  02:26:48.147  
-SCRIPT: ReplicatedStorage.Effects.Ults.Klein  -  Edit
-  02:26:48.147  CLASS: ModuleScript  -  Edit
-  02:26:48.147  L46 [:Connect(function]:     u6 = RunService.RenderStepped:Connect(function(p7) -- Line: 51  -  Edit
-  02:26:48.147  L46 [:Connect(]:     u6 = RunService.RenderStepped:Connect(function(p7) -- Line: 51  -  Edit
-  02:26:48.148  
-SCRIPT: ReplicatedStorage.Effects.Ults.Yuuki  -  Edit
-  02:26:48.148  CLASS: ModuleScript  -  Edit
-  02:26:48.148  L54 [:Connect(function]:         u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 60  -  Edit
-  02:26:48.148  L54 [:Connect(]:         u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 60  -  Edit
-  02:26:48.149  
-SCRIPT: ReplicatedStorage.Effects.Ults.Querah  -  Edit
-  02:26:48.149  CLASS: ModuleScript  -  Edit
-  02:26:48.149  L55 [:Connect(function]:             u10 = RunService.RenderStepped:Connect(function(p13) -- Line: 65  -  Edit
-  02:26:48.149  L55 [:Connect(]:             u10 = RunService.RenderStepped:Connect(function(p13) -- Line: 65  -  Edit
-  02:26:48.149  
-SCRIPT: ReplicatedStorage.Effects.Ults.Ram  -  Edit
-  02:26:48.149  CLASS: ModuleScript  -  Edit
-  02:26:48.149  L54 [:Connect(function]:         u9 = RunService.RenderStepped:Connect(function(p10) -- Line: 61  -  Edit
-  02:26:48.149  L54 [:Connect(]:         u9 = RunService.RenderStepped:Connect(function(p10) -- Line: 61  -  Edit
-  02:26:48.149  
-SCRIPT: ReplicatedStorage.Effects.Ults.Rem  -  Edit
-  02:26:48.149  CLASS: ModuleScript  -  Edit
-  02:26:48.149  L94 [:Connect(function]:         u20 = RunService.Stepped:Connect(function(p21, p22) -- Line: 107  -  Edit
-  02:26:48.149  L94 [:Connect(]:         u20 = RunService.Stepped:Connect(function(p21, p22) -- Line: 107  -  Edit
-  02:26:48.149  
-SCRIPT: ReplicatedStorage.Effects.Ults.Beatriz  -  Edit
-  02:26:48.150  CLASS: ModuleScript  -  Edit
-  02:26:48.150  L59 [:Connect(function]:             local v13 = NumberValue.Changed:Connect(function(p11) -- Line: 62  -  Edit
-  02:26:48.150  L59 [:Connect(]:             local v13 = NumberValue.Changed:Connect(function(p11) -- Line: 62  -  Edit
-  02:26:48.150  
-SCRIPT: ReplicatedStorage.Effects.Ults.Reinhard  -  Edit
-  02:26:48.150  CLASS: ModuleScript  -  Edit
-  02:26:48.150  L54 [:Connect(function]:         u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 60  -  Edit
-  02:26:48.150  L54 [:Connect(]:         u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 60  -  Edit
-  02:26:48.150  
-SCRIPT: ReplicatedStorage.Effects.Ults.Echidna  -  Edit
-  02:26:48.150  CLASS: ModuleScript  -  Edit
-  02:26:48.150  L59 [:Connect(function]:             local v13 = NumberValue.Changed:Connect(function(p11) -- Line: 62  -  Edit
-  02:26:48.150  L59 [:Connect(]:             local v13 = NumberValue.Changed:Connect(function(p11) -- Line: 62  -  Edit
-  02:26:48.151  
-SCRIPT: ReplicatedStorage.Effects.Ults.Beerus_Frozen  -  Edit
-  02:26:48.151  CLASS: ModuleScript  -  Edit
-  02:26:48.151  L41 [:Connect(function]:     u10 = RunService.RenderStepped:Connect(function(p12) -- Line: 46  -  Edit
-  02:26:48.151  L41 [:Connect(]:     u10 = RunService.RenderStepped:Connect(function(p12) -- Line: 46  -  Edit
-  02:26:48.151  L62 [:Connect(function]:     u10 = RunService.RenderStepped:Connect(function(p15) -- Line: 74  -  Edit
-  02:26:48.151  L62 [:Connect(]:     u10 = RunService.RenderStepped:Connect(function(p15) -- Line: 74  -  Edit
-  02:26:48.151  L105 [:Connect(function]:     u20 = RunService.RenderStepped:Connect(function(p23) -- Line: 124  -  Edit
-  02:26:48.151  L105 [:Connect(]:     u20 = RunService.RenderStepped:Connect(function(p23) -- Line: 124  -  Edit
-  02:26:48.151  
-SCRIPT: ReplicatedStorage.Effects.Ults.Jotaro_Frozen  -  Edit
-  02:26:48.151  CLASS: ModuleScript  -  Edit
-  02:26:48.151  L63 [:Connect(function]:     u12 = v13.Completed:Connect(function() -- Line: 80  -  Edit
-  02:26:48.151  L63 [:Connect(]:     u12 = v13.Completed:Connect(function() -- Line: 80  -  Edit
-  02:26:48.152  
-SCRIPT: ReplicatedStorage.Effects.Ults.Mirajane  -  Edit
-  02:26:48.152  CLASS: ModuleScript  -  Edit
-  02:26:48.152  L90 [:Connect(function]:             u20 = RunService.Stepped:Connect(function(p21, p22) -- Line: 107  -  Edit
-  02:26:48.152  L90 [:Connect(]:             u20 = RunService.Stepped:Connect(function(p21, p22) -- Line: 107  -  Edit
-  02:26:48.152  
-SCRIPT: ReplicatedStorage.Effects.Ults.XBeru  -  Edit
-  02:26:48.152  CLASS: ModuleScript  -  Edit
-  02:26:48.152  L50 [:Connect(function]:         u8 = RunService.RenderStepped:Connect(function(p10) -- Line: 58  -  Edit
-  02:26:48.152  L50 [:Connect(]:         u8 = RunService.RenderStepped:Connect(function(p10) -- Line: 58  -  Edit
-  02:26:48.152  L137 [:Connect(function]:     u12 = RunService.RenderStepped:Connect(function(p17) -- Line: 141  -  Edit
-  02:26:48.152  L137 [:Connect(]:     u12 = RunService.RenderStepped:Connect(function(p17) -- Line: 141  -  Edit
-  02:26:48.153  
-SCRIPT: ReplicatedStorage.Effects.Ults.Iskandar  -  Edit
-  02:26:48.153  CLASS: ModuleScript  -  Edit
-  02:26:48.153  L46 [:Connect(function]:     u6 = RunService.RenderStepped:Connect(function(p7) -- Line: 51  -  Edit
-  02:26:48.153  L46 [:Connect(]:     u6 = RunService.RenderStepped:Connect(function(p7) -- Line: 51  -  Edit
-  02:26:48.153  
-SCRIPT: ReplicatedStorage.Effects.Ults.Rin  -  Edit
-  02:26:48.153  CLASS: ModuleScript  -  Edit
-  02:26:48.153  L31 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p11) -- Line: 38  -  Edit
-  02:26:48.153  L31 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p11) -- Line: 38  -  Edit
-  02:26:48.153  L52 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p14) -- Line: 66  -  Edit
-  02:26:48.153  L52 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p14) -- Line: 66  -  Edit
-  02:26:48.153  
-SCRIPT: ReplicatedStorage.Effects.Ults.Iris  -  Edit
-  02:26:48.153  CLASS: ModuleScript  -  Edit
-  02:26:48.154  L31 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p11) -- Line: 38  -  Edit
-  02:26:48.154  L31 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p11) -- Line: 38  -  Edit
-  02:26:48.154  L52 [:Connect(function]:     u9 = RunService.RenderStepped:Connect(function(p14) -- Line: 66  -  Edit
-  02:26:48.154  L52 [:Connect(]:     u9 = RunService.RenderStepped:Connect(function(p14) -- Line: 66  -  Edit
-  02:26:48.154  
-SCRIPT: ReplicatedStorage.Effects.Ults.GGBeru  -  Edit
-  02:26:48.154  CLASS: ModuleScript  -  Edit
-  02:26:48.154  L50 [:Connect(function]:         u8 = RunService.RenderStepped:Connect(function(p10) -- Line: 58  -  Edit
-  02:26:48.154  L50 [:Connect(]:         u8 = RunService.RenderStepped:Connect(function(p10) -- Line: 58  -  Edit
-  02:26:48.154  L137 [:Connect(function]:     u12 = RunService.RenderStepped:Connect(function(p17) -- Line: 141  -  Edit
-  02:26:48.154  L137 [:Connect(]:     u12 = RunService.RenderStepped:Connect(function(p17) -- Line: 141  -  Edit
-  02:26:48.191  
-SCRIPT: ReplicatedStorage.Effects.Ults.Divine_Beerus  -  Edit
-  02:26:48.191  CLASS: ModuleScript  -  Edit
-  02:26:48.191  L41 [:Connect(function]:     u10 = RunService.RenderStepped:Connect(function(p12) -- Line: 46  -  Edit
-  02:26:48.191  L41 [:Connect(]:     u10 = RunService.RenderStepped:Connect(function(p12) -- Line: 46  -  Edit
-  02:26:48.192  L62 [:Connect(function]:     u10 = RunService.RenderStepped:Connect(function(p15) -- Line: 74  -  Edit
-  02:26:48.192  L62 [:Connect(]:     u10 = RunService.RenderStepped:Connect(function(p15) -- Line: 74  -  Edit
-  02:26:48.192  L105 [:Connect(function]:     u20 = RunService.RenderStepped:Connect(function(p23) -- Line: 124  -  Edit
-  02:26:48.192  L105 [:Connect(]:     u20 = RunService.RenderStepped:Connect(function(p23) -- Line: 124  -  Edit
-  02:26:48.226  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.BeruSpawn  -  Edit
-  02:26:48.226  CLASS: ModuleScript  -  Edit
-  02:26:48.226  L48 [:Connect(function]:     local v6 = RunService.Heartbeat:Connect(function(p5) -- Line: 55  -  Edit
-  02:26:48.226  L48 [:Connect(]:     local v6 = RunService.Heartbeat:Connect(function(p5) -- Line: 55  -  Edit
-  02:26:48.226  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.QueenDeath  -  Edit
-  02:26:48.226  CLASS: ModuleScript  -  Edit
-  02:26:48.226  L48 [:Connect(function]:     local v6 = RunService.Heartbeat:Connect(function(p5) -- Line: 53  -  Edit
-  02:26:48.226  L48 [:Connect(]:     local v6 = RunService.Heartbeat:Connect(function(p5) -- Line: 53  -  Edit
-  02:26:48.227  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.Arise  -  Edit
-  02:26:48.227  CLASS: ModuleScript  -  Edit
-  02:26:48.227  L301 [:Connect(function]:     local u40 = RunService.Heartbeat:Connect(function(p37) -- Line: 283  -  Edit
-  02:26:48.227  L301 [:Connect(]:     local u40 = RunService.Heartbeat:Connect(function(p37) -- Line: 283  -  Edit
-  02:26:48.227  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.BossRoom  -  Edit
-  02:26:48.227  CLASS: ModuleScript  -  Edit
-  02:26:48.227  L164 [:Connect(function]:     local u18 = RunService.Heartbeat:Connect(function(p17) -- Line: 202  -  Edit
-  02:26:48.227  L164 [:Connect(]:     local u18 = RunService.Heartbeat:Connect(function(p17) -- Line: 202  -  Edit
-  02:26:48.227  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.SnowSpawn  -  Edit
-  02:26:48.227  CLASS: ModuleScript  -  Edit
-  02:26:48.227  L106 [:Connect(function]:             u13 = RunService2.RenderStepped:Connect(function(p14: number) -- Line: 95  -  Edit
-  02:26:48.227  L106 [:Connect(]:             u13 = RunService2.RenderStepped:Connect(function(p14: number) -- Line: 95  -  Edit
-  02:26:48.227  L144 [:Connect(function]:         u17 = RunService2.RenderStepped:Connect(function(p18: number) -- Line: 124  -  Edit
-  02:26:48.227  L144 [:Connect(]:         u17 = RunService2.RenderStepped:Connect(function(p18: number) -- Line: 124  -  Edit
-  02:26:48.227  L226 [:Connect(function]:     local v30 = RunService.Heartbeat:Connect(function(p29) -- Line: 213  -  Edit
-  02:26:48.227  L226 [:Connect(]:     local v30 = RunService.Heartbeat:Connect(function(p29) -- Line: 213  -  Edit
-  02:26:48.227  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.UpgradePet  -  Edit
-  02:26:48.227  CLASS: ModuleScript  -  Edit
-  02:26:48.227  L107 [:Connect(function]:             u13 = RunService2.RenderStepped:Connect(function(p14: number) -- Line: 96  -  Edit
-  02:26:48.227  L107 [:Connect(]:             u13 = RunService2.RenderStepped:Connect(function(p14: number) -- Line: 96  -  Edit
-  02:26:48.227  L145 [:Connect(function]:         u17 = RunService2.RenderStepped:Connect(function(p18: number) -- Line: 125  -  Edit
-  02:26:48.227  L145 [:Connect(]:         u17 = RunService2.RenderStepped:Connect(function(p18: number) -- Line: 125  -  Edit
-  02:26:48.227  L264 [:Connect(function]:     local v33 = RunService.Heartbeat:Connect(function(p32) -- Line: 252  -  Edit
-  02:26:48.227  L264 [:Connect(]:     local v33 = RunService.Heartbeat:Connect(function(p32) -- Line: 252  -  Edit
-  02:26:48.228  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.GateEnter  -  Edit
-  02:26:48.228  CLASS: ModuleScript  -  Edit
-  02:26:48.228  L106 [:Connect(function]:             u15 = RunService2.RenderStepped:Connect(function(p16: number) -- Line: 95  -  Edit
-  02:26:48.228  L106 [:Connect(]:             u15 = RunService2.RenderStepped:Connect(function(p16: number) -- Line: 95  -  Edit
-  02:26:48.228  L144 [:Connect(function]:         u19 = RunService2.RenderStepped:Connect(function(p20: number) -- Line: 124  -  Edit
-  02:26:48.228  L144 [:Connect(]:         u19 = RunService2.RenderStepped:Connect(function(p20: number) -- Line: 124  -  Edit
-  02:26:48.228  L271 [:Connect(function]:     local v36 = RunService.Heartbeat:Connect(function(p35) -- Line: 280  -  Edit
-  02:26:48.228  L271 [:Connect(]:     local v36 = RunService.Heartbeat:Connect(function(p35) -- Line: 280  -  Edit
-  02:26:48.228  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.QueenDeath2  -  Edit
-  02:26:48.228  CLASS: ModuleScript  -  Edit
-  02:26:48.228  L49 [:Connect(function]:     local v6 = RunService.Heartbeat:Connect(function(p5) -- Line: 54  -  Edit
-  02:26:48.228  L49 [:Connect(]:     local v6 = RunService.Heartbeat:Connect(function(p5) -- Line: 54  -  Edit
-  02:26:48.228  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.BeruSpawn2  -  Edit
-  02:26:48.228  CLASS: ModuleScript  -  Edit
-  02:26:48.228  L47 [:Connect(function]:     local v6 = RunService.Heartbeat:Connect(function(p5) -- Line: 55  -  Edit
-  02:26:48.228  L47 [:Connect(]:     local v6 = RunService.Heartbeat:Connect(function(p5) -- Line: 55  -  Edit
-  02:26:48.228  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.Arise2  -  Edit
-  02:26:48.228  CLASS: ModuleScript  -  Edit
-  02:26:48.228  L178 [:Connect(function]:     local u18 = RunService.Heartbeat:Connect(function(p17) -- Line: 223  -  Edit
-  02:26:48.228  L178 [:Connect(]:     local u18 = RunService.Heartbeat:Connect(function(p17) -- Line: 223  -  Edit
-  02:26:48.228  
-SCRIPT: ReplicatedStorage.Effects.Cutscenes.StatueAwaken  -  Edit
-  02:26:48.229  CLASS: ModuleScript  -  Edit
-  02:26:48.229  L54 [:Connect(function]:     local v12 = RunService.RenderStepped:Connect(function() -- Line: 68  -  Edit
-  02:26:48.229  L54 [:Connect(]:     local v12 = RunService.RenderStepped:Connect(function() -- Line: 68  -  Edit
-  02:26:48.230  
-SCRIPT: ReplicatedStorage.Effects.Arts.AxeRift  -  Edit
-  02:26:48.230  CLASS: ModuleScript  -  Edit
-  02:26:48.230  L46 [:Connect(function]:         u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 55  -  Edit
-  02:26:48.230  L46 [:Connect(]:         u7 = RunService.RenderStepped:Connect(function(p8) -- Line: 55  -  Edit
-  02:26:48.230  
-SCRIPT: ReplicatedStorage.Effects.Arts.AstaBlackCrimson  -  Edit
-  02:26:48.230  CLASS: ModuleScript  -  Edit
-  02:26:48.230  L49 [:Connect(function]:         u9 = RunService.RenderStepped:Connect(function(p10) -- Line: 61  -  Edit
-  02:26:48.230  L49 [:Connect(]:         u9 = RunService.RenderStepped:Connect(function(p10) -- Line: 61  -  Edit
-  02:26:48.230  
-SCRIPT: ReplicatedStorage.Effects.Arts.TornadoEarthWrath  -  Edit
-  02:26:48.230  CLASS: ModuleScript  -  Edit
-  02:26:48.230  L58 [:Connect(function]:         v8.Completed:Connect(function() -- Line: 59  -  Edit
-  02:26:48.231  L58 [:Connect(]:         v8.Completed:Connect(function() -- Line: 59  -  Edit
-  02:26:48.241  
-SCRIPT: ReplicatedStorage.Effects.TalentFX.Sword  -  Edit
-  02:26:48.241  CLASS: ModuleScript  -  Edit
-  02:26:48.241  L2239 [:Connect(function]: RunService.Heartbeat:Connect(function() -- Line: 996  -  Edit
-  02:26:48.241  L2239 [:Connect(]: RunService.Heartbeat:Connect(function() -- Line: 996  -  Edit
-  02:26:48.244  
-SCRIPT: ReplicatedStorage.Effects.TalentFX.Utility  -  Edit
-  02:26:48.244  CLASS: ModuleScript  -  Edit
-  02:26:48.244  L2903 [:Connect(function]:     u193 = RunService.RenderStepped:Connect(function(p277) -- Line: 1109  -  Edit
-  02:26:48.244  L2903 [:Connect(]:     u193 = RunService.RenderStepped:Connect(function(p277) -- Line: 1109  -  Edit
-  02:26:48.244  L3048 [:Connect(function]:         u193 = RunService.RenderStepped:Connect(function(p291) -- Line: 1109  -  Edit
-  02:26:48.244  L3048 [:Connect(]:         u193 = RunService.RenderStepped:Connect(function(p291) -- Line: 1109  -  Edit
-  02:26:48.248  
-SCRIPT: ReplicatedStorage.Effects.TalentFX.Tree  -  Edit
-  02:26:48.248  CLASS: ModuleScript  -  Edit
-  02:26:48.248  L6051 [:Connect(function]: local u1254 = RunService.PreRender:Connect(function(p1253) -- Line: 2030  -  Edit
-  02:26:48.248  L6051 [:Connect(]: local u1254 = RunService.PreRender:Connect(function(p1253) -- Line: 2030  -  Edit
-  02:26:48.248  
-SCRIPT: ReplicatedStorage.__OthersModules.FastCastRedux.ActiveCast  -  Edit
-  02:26:48.248  CLASS: ModuleScript  -  Edit
-  02:26:48.248  L504 [:Connect(function]:     u70.StateInfo.UpdateConnection = v73:Connect(function(p74) -- Line: 535  -  Edit
-  02:26:48.248  L504 [:Connect(]:     u70.StateInfo.UpdateConnection = v73:Connect(function(p74) -- Line: 535  -  Edit
-  02:26:48.249  
-SCRIPT: ReplicatedStorage.__OthersModules.Signal  -  Edit
-  02:26:48.249  CLASS: ModuleScript  -  Edit
-  02:26:48.249  L77 [:Connect(function]:     u15._proxyHandler = p12:Connect(function(...) -- Line: 177  -  Edit
-  02:26:48.249  L77 [:Connect(]:     u15._proxyHandler = p12:Connect(function(...) -- Line: 177  -  Edit
-  02:26:48.249  L126 [:Connect(function]:     u25 = p23:Connect(function(...) -- Line: 253  -  Edit
-  02:26:48.249  L126 [:Connect(]:     u25 = p23:Connect(function(...) -- Line: 253  -  Edit
-  02:26:48.249  
-SCRIPT: ReplicatedStorage.__OthersModules.Janitor  -  Edit
-  02:26:48.249  CLASS: ModuleScript  -  Edit
-  02:26:48.249  L357 [:Connect(function]:     return u58:Add(p59.Destroying:Connect(function() -- Line: 742  -  Edit
-  02:26:48.249  L357 [:Connect(]:     return u58:Add(p59.Destroying:Connect(function() -- Line: 742  -  Edit
-  02:26:48.250  
-SCRIPT: ReplicatedStorage.__OthersModules.LightningBolt  -  Edit
-  02:26:48.250  CLASS: ModuleScript  -  Edit
-  02:26:48.250  L120 [:Connect(function]: game:GetService("RunService").Heartbeat:Connect(function() -- Line: 130  -  Edit
-  02:26:48.250  L120 [:Connect(]: game:GetService("RunService").Heartbeat:Connect(function() -- Line: 130  -  Edit
-  02:26:48.250  
-SCRIPT: ReplicatedStorage.__OthersModules.LightningBolt.LightningSparks  -  Edit
-  02:26:48.250  CLASS: ModuleScript  -  Edit
-  02:26:48.250  L49 [:Connect(function]: game:GetService("RunService").Heartbeat:Connect(function() -- Line: 50  -  Edit
-  02:26:48.250  L49 [:Connect(]: game:GetService("RunService").Heartbeat:Connect(function() -- Line: 50  -  Edit
-  02:26:48.250  
-SCRIPT: ReplicatedStorage.__OthersModules.LightningBolt.LightningExplosion  -  Edit
-  02:26:48.250  CLASS: ModuleScript  -  Edit
-  02:26:48.250  L134 [:Connect(function]: game:GetService("RunService").Heartbeat:Connect(function() -- Line: 133  -  Edit
-  02:26:48.250  L134 [:Connect(]: game:GetService("RunService").Heartbeat:Connect(function() -- Line: 133  -  Edit
-  02:26:48.258  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon  -  Edit
-  02:26:48.258  CLASS: ModuleScript  -  Edit
-  02:26:48.258  L239 [:Connect(function]:     Instance.MouseButton1Click:Connect(function() -- Line: 296  -  Edit
-  02:26:48.258  L239 [:Connect(]:     Instance.MouseButton1Click:Connect(function() -- Line: 296  -  Edit
-  02:26:48.258  L263 [:Connect(function]:     Instance.TouchTap:Connect(function() -- Line: 301  -  Edit
-  02:26:48.258  L263 [:Connect(]:     Instance.TouchTap:Connect(function() -- Line: 301  -  Edit
-  02:26:48.258  L287 [:Connect(function]:     v15:add(UserInputService.InputBegan:Connect(function(p23, p24) -- Line: 314  -  Edit
-  02:26:48.258  L287 [:Connect(]:     v15:add(UserInputService.InputBegan:Connect(function(p23, p24) -- Line: 314  -  Edit
-  02:26:48.258  L327 [:Connect(function]:     u14.joinedParent:Connect(function() -- Line: 344  -  Edit
-  02:26:48.258  L327 [:Connect(]:     u14.joinedParent:Connect(function() -- Line: 344  -  Edit
-  02:26:48.258  L339 [:Connect(function]:     Instance.MouseEnter:Connect(function() -- Line: 349  -  Edit
-  02:26:48.258  L339 [:Connect(]:     Instance.MouseEnter:Connect(function() -- Line: 349  -  Edit
-  02:26:48.258  L355 [:Connect(]:     v15:add(UserInputService.TouchEnded:Connect(viewingEnded));  -  Edit
-  02:26:48.258  L356 [:Connect(]:     Instance.MouseLeave:Connect(viewingEnded);  -  Edit
-  02:26:48.258  L357 [:Connect(function]:     Instance.SelectionGained:Connect(function(p28) -- Line: 326, Name: viewingStarted  -  Edit
-  02:26:48.258  L357 [:Connect(]:     Instance.SelectionGained:Connect(function(p28) -- Line: 326, Name: viewingStarted  -  Edit
-  02:26:48.258  L370 [:Connect(]:     Instance.SelectionLost:Connect(viewingEnded);  -  Edit
-  02:26:48.258  L371 [:Connect(function]:     Instance.MouseButton1Down:Connect(function() -- Line: 358  -  Edit
-  02:26:48.258  L371 [:Connect(]:     Instance.MouseButton1Down:Connect(function() -- Line: 358  -  Edit
-  02:26:48.259  L390 [:Connect(function]:     Instance.MouseButton1Up:Connect(function() -- Line: 369  -  Edit
-  02:26:48.259  L390 [:Connect(]:     Instance.MouseButton1Up:Connect(function() -- Line: 369  -  Edit
-  02:26:48.259  L395 [:Connect(function]:     u14.viewingStarted:Connect(function() -- Line: 375  -  Edit
-  02:26:48.259  L395 [:Connect(]:     u14.viewingStarted:Connect(function() -- Line: 375  -  Edit
-  02:26:48.259  L399 [:Connect(function]:     u14.viewingEnded:Connect(function() -- Line: 378  -  Edit
-  02:26:48.259  L399 [:Connect(]:     u14.viewingEnded:Connect(function() -- Line: 378  -  Edit
-  02:26:48.259  L403 [:Connect(function]:     v15:add(u4:Connect(function(p30) -- Line: 383  -  Edit
-  02:26:48.259  L403 [:Connect(]:     v15:add(u4:Connect(function(p30) -- Line: 383  -  Edit
-  02:26:48.259  L434 [:Connect(function]:     u14.toggled:Connect(function(p32) -- Line: 415  -  Edit
-  02:26:48.259  L434 [:Connect(]:     u14.toggled:Connect(function(p32) -- Line: 415  -  Edit
-  02:26:48.259  L449 [:Connect(function]:     u14.selected:Connect(function() -- Line: 438  -  Edit
-  02:26:48.259  L449 [:Connect(]:     u14.selected:Connect(function() -- Line: 438  -  Edit
-  02:26:48.259  L463 [:Connect(function]:     u14.deselected:Connect(function() -- Line: 451  -  Edit
-  02:26:48.259  L463 [:Connect(]:     u14.deselected:Connect(function() -- Line: 451  -  Edit
-  02:26:48.259  L1022 [:Connect(function]:     u157.bindedEvents[p158] = v160:Connect(function(...) -- Line: 912  -  Edit
-  02:26:48.259  L1022 [:Connect(]:     u157.bindedEvents[p158] = v160:Connect(function(...) -- Line: 912  -  Edit
-  02:26:48.259  L1108 [:Connect(function]:         singleClickJanitor:add(u184.selected:Connect(function() -- Line: 992  -  Edit
-  02:26:48.259  L1108 [:Connect(]:         singleClickJanitor:add(u184.selected:Connect(function() -- Line: 992  -  Edit
-  02:26:48.259  L1249 [:Connect(function]:             u211:addToJanitor(Instance:GetPropertyChangedSignal(v):Connect(function() -- Line: 1129  -  Edit
-  02:26:48.259  L1249 [:Connect(]:             u211:addToJanitor(Instance:GetPropertyChangedSignal(v):Connect(function() -- Line: 1129  -  Edit
-  02:26:48.259  L1368 [:Connect(]:         u211:addToJanitor(u212.Frame.ChildAdded:Connect(adjustSize));  -  Edit
-  02:26:48.259  L1369 [:Connect(]:         u211:addToJanitor(u212.Frame.ChildRemoved:Connect(adjustSize));  -  Edit
-  02:26:48.259  L1370 [:Connect(function]:         u211:addToJanitor(u211.iconAdded:Connect(function() -- Line: 1208  -  Edit
-  02:26:48.259  L1370 [:Connect(]:         u211:addToJanitor(u211.iconAdded:Connect(function() -- Line: 1208  -  Edit
-  02:26:48.260  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Utility  -  Edit
-  02:26:48.260  CLASS: ModuleScript  -  Edit
-  02:26:48.260  L127 [:Connect(]:     LocalPlayer.CharacterRemoving:Connect(p25);  -  Edit
-  02:26:48.260  L189 [:Connect(]:     u29:add(u27.alignmentChanged:Connect(updateScreenGui));  -  Edit
-  02:26:48.260  L217 [:Connect(]:     u29:add(widget:GetPropertyChangedSignal("Visible"):Connect(updateVisibility));  -  Edit
-  02:26:48.260  L296 [:Connect(function]:                 u29:add(v36:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function() -- Line: 265  -  Edit
-  02:26:48.260  L296 [:Connect(]:                 u29:add(v36:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function() -- Line: 265  -  Edit
-  02:26:48.260  L410 [:Connect(function]:                         u29:add(v45:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function() -- Line: 265  -  Edit
-  02:26:48.260  L410 [:Connect(]:                         u29:add(v45:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function() -- Line: 265  -  Edit
-  02:26:48.260  L422 [:Connect(]:         u29:add(u30:GetPropertyChangedSignal(u42):Connect(u49));  -  Edit
-  02:26:48.260  L423 [:Connect(function]:         u29:add(u30:GetAttributeChangedSignal("ForceUpdate"):Connect(function() -- Line: 317  -  Edit
-  02:26:48.260  L423 [:Connect(]:         u29:add(u30:GetAttributeChangedSignal("ForceUpdate"):Connect(function() -- Line: 317  -  Edit
-  02:26:48.260  L428 [:Connect(]:         u29:add(u30:GetPropertyChangedSignal(u42):Connect(v50));  -  Edit
-  02:26:48.260  L431 [:Connect(function]:             u29:add(u32:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 336  -  Edit
-  02:26:48.260  L431 [:Connect(]:             u29:add(u32:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 336  -  Edit
-  02:26:48.260  L513 [:Connect(function]:             u29:add(v51:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function() -- Line: 265  -  Edit
-  02:26:48.260  L513 [:Connect(]:             u29:add(v51:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function() -- Line: 265  -  Edit
-  02:26:48.260  L531 [:Connect(function]:     u29:add(u28:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 348  -  Edit
-  02:26:48.260  L531 [:Connect(]:     u29:add(u28:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 348  -  Edit
-  02:26:48.260  L537 [:Connect(function]:         u29:add(u28:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 358  -  Edit
-  02:26:48.260  L537 [:Connect(]:         u29:add(u28:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 358  -  Edit
-  02:26:48.260  L559 [:Connect(function]:     joinJanitor:add(u56.alignmentChanged:Connect(function() -- Line: 378, Name: updateAlignent  -  Edit
-  02:26:48.260  L559 [:Connect(]:     joinJanitor:add(u56.alignmentChanged:Connect(function() -- Line: 378, Name: updateAlignent  -  Edit
-  02:26:48.260  L583 [:Connect(]:     joinJanitor:add(u56.toggled:Connect(makeSelectable));  -  Edit
-  02:26:48.260  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Caption  -  Edit
-  02:26:48.260  CLASS: ModuleScript  -  Edit
-  02:26:48.260  L125 [:Connect(function]:     Frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 145  -  Edit
-  02:26:48.260  L125 [:Connect(]:     Frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 145  -  Edit
-  02:26:48.260  L132 [:Connect(function]:     captionJanitor:add(CanvasGroup:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 155, Name: matchSize  -  Edit
-  02:26:48.260  L132 [:Connect(]:     captionJanitor:add(CanvasGroup:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 155, Name: matchSize  -  Edit
-  02:26:48.260  L168 [:Connect(]:     CanvasGroup:GetAttributeChangedSignal("CaptionText"):Connect(updateHotkey);  -  Edit
-  02:26:48.261  L243 [:Connect(]:         local u14 = RunService.Heartbeat:Connect(updateCaret);  -  Edit
-  02:26:48.261  L251 [:Connect(function]:     captionJanitor:add(Instance2:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 258  -  Edit
-  02:26:48.261  L251 [:Connect(]:     captionJanitor:add(Instance2:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 258  -  Edit
-  02:26:48.261  L256 [:Connect(]:     captionJanitor:add(u1.toggleKeyAdded:Connect(updateHotkey));  -  Edit
-  02:26:48.261  L282 [:Connect(]:     captionJanitor:add(u1.fakeToggleKeyChanged:Connect(updateHotkey));  -  Edit
-  02:26:48.261  L348 [:Connect(function]:     captionJanitor:add(u1.stateChanged:Connect(function(p22) -- Line: 299  -  Edit
-  02:26:48.261  L348 [:Connect(]:     captionJanitor:add(u1.stateChanged:Connect(function(p22) -- Line: 299  -  Edit
-  02:26:48.261  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Container  -  Edit
-  02:26:48.261  CLASS: ModuleScript  -  Edit
-  02:26:48.261  L65 [:Connect(]:                 GuiService:GetPropertyChangedSignal("MenuIsOpen"):Connect(decideToHideTopbar);  -  Edit
-  02:26:48.261  L104 [:Connect(]:     GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(checkInset);  -  Edit
-  02:26:48.261  L107 [:Connect(function]:     u5:Connect(function() -- Line: 98  -  Edit
-  02:26:48.261  L107 [:Connect(]:     u5:Connect(function() -- Line: 98  -  Edit
-  02:26:48.261  L119 [:Connect(function]:     u3.baseDisplayOrderChanged:Connect(function() -- Line: 109  -  Edit
-  02:26:48.261  L119 [:Connect(]:     u3.baseDisplayOrderChanged:Connect(function() -- Line: 109  -  Edit
-  02:26:48.261  L126 [:Connect(function]:     u5:Connect(function() -- Line: 116  -  Edit
-  02:26:48.261  L126 [:Connect(]:     u5:Connect(function() -- Line: 116  -  Edit
-  02:26:48.261  L154 [:Connect(function]:     u3.baseDisplayOrderChanged:Connect(function() -- Line: 134  -  Edit
-  02:26:48.261  L154 [:Connect(]:     u3.baseDisplayOrderChanged:Connect(function() -- Line: 134  -  Edit
-  02:26:48.261  L159 [:Connect(]:     u5:Connect(updateCenteredHoldersHeight);  -  Edit
-  02:26:48.261  L164 [:Connect(function]:     u3.baseDisplayOrderChanged:Connect(function() -- Line: 145  -  Edit
-  02:26:48.261  L164 [:Connect(]:     u3.baseDisplayOrderChanged:Connect(function() -- Line: 145  -  Edit
-  02:26:48.261  L172 [:Connect(function]:     u3.baseDisplayOrderChanged:Connect(function() -- Line: 153  -  Edit
-  02:26:48.261  L172 [:Connect(]:     u3.baseDisplayOrderChanged:Connect(function() -- Line: 153  -  Edit
-  02:26:48.261  L180 [:Connect(function]:     u5:Connect(function() -- Line: 162  -  Edit
-  02:26:48.261  L180 [:Connect(]:     u5:Connect(function() -- Line: 162  -  Edit
-  02:26:48.261  L201 [:Connect(function]:     u5:Connect(function() -- Line: 183  -  Edit
-  02:26:48.261  L201 [:Connect(]:     u5:Connect(function() -- Line: 183  -  Edit
-  02:26:48.261  L211 [:Connect(function]:     u5:Connect(function() -- Line: 193  -  Edit
-  02:26:48.261  L211 [:Connect(]:     u5:Connect(function() -- Line: 193  -  Edit
-  02:26:48.261  L220 [:Connect(function]:     u5:Connect(function() -- Line: 202  -  Edit
-  02:26:48.261  L220 [:Connect(]:     u5:Connect(function() -- Line: 202  -  Edit
-  02:26:48.261  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Indicator  -  Edit
-  02:26:48.261  CLASS: ModuleScript  -  Edit
-  02:26:48.261  L43 [:Connect(]:     u1.janitor:add(GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(selectionChanged));  -  Edit
-  02:26:48.261  L79 [:Connect(]:     u1.janitor:add(GamepadService:GetPropertyChangedSignal("GamepadCursorEnabled"):Connect(setIndicatorVisible));  -  Edit
-  02:26:48.262  L80 [:Connect(function]:     u1.indicatorSet:Connect(function(p4) -- Line: 74  -  Edit
-  02:26:48.262  L80 [:Connect(]:     u1.indicatorSet:Connect(function(p4) -- Line: 74  -  Edit
-  02:26:48.262  L93 [:Connect(function]:     widget:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 83, Name: updateSize  -  Edit
-  02:26:48.262  L93 [:Connect(]:     widget:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 83, Name: updateSize  -  Edit
-  02:26:48.262  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Menu  -  Edit
-  02:26:48.262  CLASS: ModuleScript  -  Edit
-  02:26:48.262  L37 [:Connect(function]:     u1.menuChildAdded:Connect(function() -- Line: 39, Name: totalChildrenChanged  -  Edit
-  02:26:48.262  L37 [:Connect(]:     u1.menuChildAdded:Connect(function() -- Line: 39, Name: totalChildrenChanged  -  Edit
-  02:26:48.262  L52 [:Connect(function]:         menuJanitor:add(u1.toggled:Connect(function() -- Line: 53  -  Edit
-  02:26:48.262  L52 [:Connect(]:         menuJanitor:add(u1.toggled:Connect(function() -- Line: 53  -  Edit
-  02:26:48.262  L78 [:Connect(]:         menuJanitor:add(u1.selected:Connect(rightAlignCanvas));  -  Edit
-  02:26:48.262  L79 [:Connect(]:         menuJanitor:add(ScrollingFrame:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(rightAlignCanvas));  -  Edit
-  02:26:48.262  L101 [:Connect(function]:         menuJanitor:add(u1.alignmentChanged:Connect(function() -- Line: 104, Name: updateAlignent  -  Edit
-  02:26:48.262  L101 [:Connect(]:         menuJanitor:add(u1.alignmentChanged:Connect(function() -- Line: 104, Name: updateAlignent  -  Edit
-  02:26:48.262  L128 [:Connect(function]:         ScrollingFrame:GetAttributeChangedSignal("MenuCanvasWidth"):Connect(function() -- Line: 120  -  Edit
-  02:26:48.262  L128 [:Connect(]:         ScrollingFrame:GetAttributeChangedSignal("MenuCanvasWidth"):Connect(function() -- Line: 120  -  Edit
-  02:26:48.262  L134 [:Connect(function]:         menuJanitor:add(u1.updateMenu:Connect(function() -- Line: 125  -  Edit
-  02:26:48.262  L134 [:Connect(]:         menuJanitor:add(u1.updateMenu:Connect(function() -- Line: 125  -  Edit
-  02:26:48.262  L177 [:Connect(]:         menuJanitor:add(ScrollingFrame.ChildAdded:Connect(startMenuUpdate));  -  Edit
-  02:26:48.262  L178 [:Connect(]:         menuJanitor:add(ScrollingFrame.ChildRemoved:Connect(startMenuUpdate));  -  Edit
-  02:26:48.262  L179 [:Connect(]:         menuJanitor:add(ScrollingFrame:GetAttributeChangedSignal("MaxIcons"):Connect(startMenuUpdate));  -  Edit
-  02:26:48.262  L180 [:Connect(]:         menuJanitor:add(ScrollingFrame:GetAttributeChangedSignal("MaxWidth"):Connect(startMenuUpdate));  -  Edit
-  02:26:48.262  L186 [:Connect(function]:     u1.menuSet:Connect(function(p16) -- Line: 165  -  Edit
-  02:26:48.262  L186 [:Connect(]:     u1.menuSet:Connect(function(p16) -- Line: 165  -  Edit
-  02:26:48.262  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Notice  -  Edit
-  02:26:48.262  CLASS: ModuleScript  -  Edit
-  02:26:48.262  L39 [:Connect(function]:     u1.noticeChanged:Connect(function(p3) -- Line: 43  -  Edit
-  02:26:48.262  L39 [:Connect(]:     u1.noticeChanged:Connect(function(p3) -- Line: 43  -  Edit
-  02:26:48.262  L63 [:Connect(function]:     u1.noticeStarted:Connect(function(p6, p7) -- Line: 71  -  Edit
-  02:26:48.262  L63 [:Connect(]:     u1.noticeStarted:Connect(function(p6, p7) -- Line: 71  -  Edit
-  02:26:48.262  L74 [:Connect(function]:         u9:add(u1.endNotices:Connect(function() -- Line: 83  -  Edit
-  02:26:48.262  L74 [:Connect(]:         u9:add(u1.endNotices:Connect(function() -- Line: 83  -  Edit
-  02:26:48.262  L78 [:Connect(function]:         u9:add(v8:Connect(function() -- Line: 86  -  Edit
-  02:26:48.262  L78 [:Connect(]:         u9:add(v8:Connect(function() -- Line: 86  -  Edit
-  02:26:48.263  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Selection  -  Edit
-  02:26:48.263  CLASS: ModuleScript  -  Edit
-  02:26:48.263  L31 [:Connect(function]:     Frame2:GetAttributeChangedSignal("RotationSpeed"):Connect(function() -- Line: 37  -  Edit
-  02:26:48.263  L31 [:Connect(]:     Frame2:GetAttributeChangedSignal("RotationSpeed"):Connect(function() -- Line: 37  -  Edit
-  02:26:48.263  L35 [:Connect(function]:     RunService.Heartbeat:Connect(function() -- Line: 40  -  Edit
-  02:26:48.263  L35 [:Connect(]:     RunService.Heartbeat:Connect(function() -- Line: 40  -  Edit
-  02:26:48.263  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Widget  -  Edit
-  02:26:48.263  CLASS: ModuleScript  -  Edit
-  02:26:48.263  L20 [:Connect(function]:     u1.deselected:Connect(function() -- Line: 25  -  Edit
-  02:26:48.263  L20 [:Connect(]:     u1.deselected:Connect(function() -- Line: 25  -  Edit
-  02:26:48.263  L39 [:Connect(function]:     u1.janitor:add(GuiService:GetPropertyChangedSignal("PreferredTransparency"):Connect(function() -- Line: 44  -  Edit
-  02:26:48.263  L39 [:Connect(]:     u1.janitor:add(GuiService:GetPropertyChangedSignal("PreferredTransparency"):Connect(function() -- Line: 44  -  Edit
-  02:26:48.263  L396 [:Connect(]:     u1.startMenuUpdate:Connect(u21);  -  Edit
-  02:26:48.263  L397 [:Connect(]:     u1.updateSize:Connect(u21);  -  Edit
-  02:26:48.263  L415 [:Connect(function]:     u1.alignmentChanged:Connect(function(p27) -- Line: 392  -  Edit
-  02:26:48.263  L415 [:Connect(]:     u1.alignmentChanged:Connect(function(p27) -- Line: 392  -  Edit
-  02:26:48.263  L440 [:Connect(function]:     u1.janitor:add(LocalPlayer:GetPropertyChangedSignal("LocaleId"):Connect(function() -- Line: 404  -  Edit
-  02:26:48.263  L440 [:Connect(]:     u1.janitor:add(LocalPlayer:GetPropertyChangedSignal("LocaleId"):Connect(function() -- Line: 404  -  Edit
-  02:26:48.263  L457 [:Connect(function]:     NumberValue:GetPropertyChangedSignal("Value"):Connect(function() -- Line: 419  -  Edit
-  02:26:48.263  L457 [:Connect(]:     NumberValue:GetPropertyChangedSignal("Value"):Connect(function() -- Line: 419  -  Edit
-  02:26:48.264  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Dropdown  -  Edit
-  02:26:48.264  CLASS: ModuleScript  -  Edit
-  02:26:48.264  L28 [:Connect(function]:     u1.janitor:add(GuiService:GetPropertyChangedSignal("PreferredTransparency"):Connect(function() -- Line: 28  -  Edit
-  02:26:48.264  L28 [:Connect(]:     u1.janitor:add(GuiService:GetPropertyChangedSignal("PreferredTransparency"):Connect(function() -- Line: 28  -  Edit
-  02:26:48.264  L76 [:Connect(function]:     u1.dropdownChildAdded:Connect(function(u3) -- Line: 81  -  Edit
-  02:26:48.264  L76 [:Connect(]:     u1.dropdownChildAdded:Connect(function(u3) -- Line: 81  -  Edit
-  02:26:48.264  L98 [:Connect(function]:     u1.dropdownSet:Connect(function(p5) -- Line: 101  -  Edit
-  02:26:48.264  L98 [:Connect(]:     u1.dropdownSet:Connect(function(p5) -- Line: 101  -  Edit
-  02:26:48.264  L208 [:Connect(function]:             u13.Completed:Connect(function() -- Line: 187  -  Edit
-  02:26:48.264  L208 [:Connect(]:             u13.Completed:Connect(function() -- Line: 187  -  Edit
-  02:26:48.264  L224 [:Connect(function]:         u12.Completed:Connect(function() -- Line: 180  -  Edit
-  02:26:48.264  L224 [:Connect(]:         u12.Completed:Connect(function() -- Line: 180  -  Edit
-  02:26:48.264  L230 [:Connect(]:     dropdownJanitor:add(u1.toggled:Connect(updateVisibility));  -  Edit
-  02:26:48.264  L266 [:Connect(function]:         u12.Completed:Connect(function() -- Line: 215  -  Edit
-  02:26:48.264  L266 [:Connect(]:         u12.Completed:Connect(function() -- Line: 215  -  Edit
-  02:26:48.264  L272 [:Connect(]:     dropdownJanitor:add(u1.toggled:Connect(updateVisibility));  -  Edit
-  02:26:48.264  L369 [:Connect(]:     dropdownJanitor:add(ScrollingFrame:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(updateMaxIconsListener));  -  Edit
-  02:26:48.264  L370 [:Connect(]:     dropdownJanitor:add(ScrollingFrame.ChildAdded:Connect(updateMaxIconsListener));  -  Edit
-  02:26:48.264  L371 [:Connect(]:     dropdownJanitor:add(ScrollingFrame.ChildRemoved:Connect(updateChildSize));  -  Edit
-  02:26:48.264  L372 [:Connect(]:     dropdownJanitor:add(ScrollingFrame.ChildRemoved:Connect(updateMaxIconsListener));  -  Edit
-  02:26:48.264  L373 [:Connect(]:     dropdownJanitor:add(Frame:GetAttributeChangedSignal("MaxIcons"):Connect(updateMaxIconsListener));  -  Edit
-  02:26:48.264  L374 [:Connect(]:     dropdownJanitor:add(Frame:GetAttributeChangedSignal("MaxIcons"):Connect(updateChildSize));  -  Edit
-  02:26:48.264  L375 [:Connect(]:     dropdownJanitor:add(u1.childThemeModified:Connect(updateMaxIconsListener));  -  Edit
-  02:26:48.264  L381 [:Connect(]:             p36:GetPropertyChangedSignal("Visible"):Connect(updateChildSize);  -  Edit
-  02:26:48.264  L382 [:Connect(]:             p36:GetPropertyChangedSignal("Size"):Connect(updateChildSize);  -  Edit
-  02:26:48.264  L388 [:Connect(]:             child:GetPropertyChangedSignal("Visible"):Connect(updateChildSize);  -  Edit
-  02:26:48.264  L389 [:Connect(]:             child:GetPropertyChangedSignal("Size"):Connect(updateChildSize);  -  Edit
-  02:26:48.264  L393 [:Connect(function]:     ScrollingFrame.ChildAdded:Connect(function(p37) -- Line: 305  -  Edit
-  02:26:48.264  L393 [:Connect(]:     ScrollingFrame.ChildAdded:Connect(function(p37) -- Line: 305  -  Edit
-  02:26:48.264  L398 [:Connect(]:             p37:GetPropertyChangedSignal("Visible"):Connect(updateChildSize);  -  Edit
-  02:26:48.264  L399 [:Connect(]:             p37:GetPropertyChangedSignal("Size"):Connect(updateChildSize);  -  Edit
-  02:26:48.264  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Features.Gamepad  -  Edit
-  02:26:48.264  CLASS: ModuleScript  -  Edit
-  02:26:48.264  L118 [:Connect(]:         GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(updateSelectedObject);  -  Edit
-  02:26:48.264  L130 [:Connect(]:         UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(preferredInputChanged);  -  Edit
-  02:26:48.264  L138 [:Connect(function]:         UserInputService.InputBegan:Connect(function(p11, p12) -- Line: 109  -  Edit
-  02:26:48.264  L138 [:Connect(]:         UserInputService.InputBegan:Connect(function(p11, p12) -- Line: 109  -  Edit
-  02:26:48.264  L198 [:Connect(function]:     u15.InputBegan:Connect(function(p17) -- Line: 164  -  Edit
-  02:26:48.264  L198 [:Connect(]:     u15.InputBegan:Connect(function(p17) -- Line: 164  -  Edit
-  02:26:48.264  L205 [:Connect(function]:     local u20 = UserInputService.InputBegan:Connect(function(p18) -- Line: 173  -  Edit
-  02:26:48.264  L205 [:Connect(]:     local u20 = UserInputService.InputBegan:Connect(function(p18) -- Line: 173  -  Edit
-  02:26:48.265  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Features.Overflow  -  Edit
-  02:26:48.265  CLASS: ModuleScript  -  Edit
-  02:26:48.265  L59 [:Connect(]:     u9.iconAdded:Connect(u14);  -  Edit
-  02:26:48.265  L60 [:Connect(]:     u9.iconRemoved:Connect(u14);  -  Edit
-  02:26:48.265  L61 [:Connect(]:     u9.iconChanged:Connect(u14);  -  Edit
-  02:26:48.265  L62 [:Connect(function]:     workspace_CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function() -- Line: 67  -  Edit
-  02:26:48.265  L62 [:Connect(]:     workspace_CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function() -- Line: 67  -  Edit
-  02:26:48.265  L66 [:Connect(function]:     v11:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 70  -  Edit
-  02:26:48.265  L66 [:Connect(]:     v11:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 70  -  Edit
-  02:26:48.265  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Features.Themes  -  Edit
-  02:26:48.265  CLASS: ModuleScript  -  Edit
-  02:26:48.265  L292 [:Connect(function]:     themesJanitor:add(u62.stateChanged:Connect(function() -- Line: 265  -  Edit
-  02:26:48.265  L292 [:Connect(]:     themesJanitor:add(u62.stateChanged:Connect(function() -- Line: 265  -  Edit
-  02:26:48.265  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Packages.GoodSignal  -  Edit
-  02:26:48.265  CLASS: ModuleScript  -  Edit
-  02:26:48.265  L116 [:Connect(function]:     u20 = p19:Connect(function(...) -- Line: 152  -  Edit
-  02:26:48.265  L116 [:Connect(]:     u20 = p19:Connect(function(...) -- Line: 152  -  Edit
-  02:26:48.265  L127 [:Connect(function]:     u23 = p21:Connect(function(...) -- Line: 163  -  Edit
-  02:26:48.265  L127 [:Connect(]:     u23 = p21:Connect(function(...) -- Line: 163  -  Edit
-  02:26:48.266  
-SCRIPT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Packages.Janitor  -  Edit
-  02:26:48.266  CLASS: ModuleScript  -  Edit
-  02:26:48.266  L279 [:Connect(function]:     u51 = p49.AncestryChanged:Connect(function(p55, p56) -- Line: 271, Name: ChangedFunction  -  Edit
-  02:26:48.266  L279 [:Connect(]:     u51 = p49.AncestryChanged:Connect(function(p55, p56) -- Line: 271, Name: ChangedFunction  -  Edit
-  02:26:48.266  
-SCRIPT: ReplicatedStorage.__Assets.__Templates.Freecam.FreecamScript  -  Edit
-  02:26:48.266  CLASS: LocalScript  -  Edit
-  02:26:48.266  L25 [:Connect(function]: Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() -- Line: 32  -  Edit
-  02:26:48.266  L25 [:Connect(]: Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() -- Line: 32  -  Edit
-  02:26:48.266  L452 [:Connect(function]:     script:GetAttributeChangedSignal("FreecamEnabled"):Connect(function() -- Line: 482  -  Edit
-  02:26:48.266  L452 [:Connect(]:     script:GetAttributeChangedSignal("FreecamEnabled"):Connect(function() -- Line: 482  -  Edit
-  02:26:48.273  
-SCRIPT: StarterPlayer.StarterPlayerScripts.WindShakeController.WindShake  -  Edit
-  02:26:48.273  CLASS: ModuleScript  -  Edit
-  02:26:48.273  L102 [:Connect(]:         p18.UpdateConnection = p18:Connect("Update", RunService.Heartbeat);  -  Edit
-  02:26:48.273  L120 [:Connect(function]:     return p22:Connect(function(...) -- Line: 166  -  Edit
-  02:26:48.273  L120 [:Connect(]:     return p22:Connect(function(...) -- Line: 166  -  Edit
-  02:26:48.273  L168 [:Connect(]:         p25.UpdateConnection = p25:Connect("Update", RunService.Heartbeat);  -  Edit
-  02:26:48.273  L370 [:Connect(]:         p55.UpdateConnection = p55:Connect("Update", RunService.Heartbeat);  -  Edit
-  02:26:48.273  L397 [:Connect(]:     u56.AddedConnection = u56:Connect("AddObjectShake", (CollectionService:GetInstanceAddedSignal("WindShake")));  -  Edit
-  02:26:48.273  L398 [:Connect(]:     u56.RemovedConnection = u56:Connect("RemoveObjectShake", (CollectionService:GetInstanceRemovedSignal("WindShake")));  -  Edit
-  02:26:48.273  L406 [:Connect(function]:         u56.WorkspaceWindConnection = workspace:GetPropertyChangedSignal("GlobalWind"):Connect(function() -- Line: 407  -  Edit
-  02:26:48.273  L406 [:Connect(]:         u56.WorkspaceWindConnection = workspace:GetPropertyChangedSignal("GlobalWind"):Connect(function() -- Line: 407  -  Edit
-  02:26:48.273  
-SCRIPT: StarterPlayer.StarterPlayerScripts.WindShakeController.WindLines  -  Edit
-  02:26:48.273  CLASS: ModuleScript  -  Edit
-  02:26:48.273  L208 [:Connect(]:     table.insert(u4, PropertyChangedSignal:Connect(ReadWind));  -  Edit
-  02:26:48.273  L209 [:Connect(]:     table.insert(u4, RunService.Heartbeat:Connect(Update));  -  Edit
-  02:26:48.274  
-SCRIPT: StarterPlayer.StarterPlayerScripts.WindShakeController.Foliage  -  Edit
-  02:26:48.274  CLASS: ModuleScript  -  Edit
-  02:26:48.274  L216 [:Connect(]:         table.insert(u7, __Main.DescendantAdded:Connect(Consider));  -  Edit
-  02:26:48.274  
-SCRIPT: StarterPlayer.StarterPlayerScripts.UIScaleRuntime  -  Edit
-  02:26:48.274  CLASS: LocalScript  -  Edit
-  02:26:48.274  L67 [:Connect(function]:             signal = v10:GetPropertyChangedSignal(v10:IsA("Camera") and "ViewportSize" or "AbsoluteSize"):Connect(function() -- Line: 90  -  Edit
-  02:26:48.274  L67 [:Connect(]:             signal = v10:GetPropertyChangedSignal(v10:IsA("Camera") and "ViewportSize" or "AbsoluteSize"):Connect(function() -- Line: 90  -  Edit
-  02:26:48.274  L93 [:Connect(function]:                 u15 = u14.AncestryChanged:Connect(function() -- Line: 117  -  Edit
-  02:26:48.274  L93 [:Connect(]:                 u15 = u14.AncestryChanged:Connect(function() -- Line: 117  -  Edit
-  02:26:48.274  L121 [:Connect(function]:                     u16 = descendant.AncestryChanged:Connect(function() -- Line: 117  -  Edit
-  02:26:48.274  L121 [:Connect(]:                     u16 = descendant.AncestryChanged:Connect(function() -- Line: 117  -  Edit
-  02:26:48.274  L145 [:Connect(function]:             table.insert(u13.signals, u8.DescendantAdded:Connect(function(u17) -- Line: 143  -  Edit
-  02:26:48.274  L145 [:Connect(]:             table.insert(u13.signals, u8.DescendantAdded:Connect(function(u17) -- Line: 143  -  Edit
-  02:26:48.274  L160 [:Connect(function]:                 u18 = u17.AncestryChanged:Connect(function() -- Line: 117  -  Edit
-  02:26:48.274  L160 [:Connect(]:                 u18 = u17.AncestryChanged:Connect(function() -- Line: 117  -  Edit
-  02:26:48.274  L209 [:Connect(]: CollectionService:GetInstanceAddedSignal("UIScaleRuntimeObject"):Connect(update);  -  Edit
-  02:26:48.274  L210 [:Connect(function]: CollectionService:GetInstanceRemovedSignal("UIScaleRuntimeObject"):Connect(function(p21: userdata) -- Line: 199, Name: cleanupScale  -  Edit
-  02:26:48.274  L210 [:Connect(]: CollectionService:GetInstanceRemovedSignal("UIScaleRuntimeObject"):Connect(function(p21: userdata) -- Line: 199, Name: cleanupScale  -  Edit
-  02:26:48.275  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.ControlModule  -  Edit
-  02:26:48.275  CLASS: ModuleScript  -  Edit
-  02:26:48.275  L65 [:Connect(function]:     Players.LocalPlayer.CharacterAdded:Connect(function(p6) -- Line: 117  -  Edit
-  02:26:48.275  L65 [:Connect(]:     Players.LocalPlayer.CharacterAdded:Connect(function(p6) -- Line: 117  -  Edit
-  02:26:48.275  L69 [:Connect(function]:     Players.LocalPlayer.CharacterRemoving:Connect(function(p7) -- Line: 118  -  Edit
-  02:26:48.275  L69 [:Connect(]:     Players.LocalPlayer.CharacterRemoving:Connect(function(p7) -- Line: 118  -  Edit
-  02:26:48.275  L82 [:Connect(function]:     UserGameSettings:GetPropertyChangedSignal("TouchMovementMode"):Connect(function() -- Line: 127  -  Edit
-  02:26:48.275  L82 [:Connect(]:     UserGameSettings:GetPropertyChangedSignal("TouchMovementMode"):Connect(function() -- Line: 127  -  Edit
-  02:26:48.275  L86 [:Connect(function]:     Players.LocalPlayer:GetPropertyChangedSignal("DevTouchMovementMode"):Connect(function() -- Line: 130  -  Edit
-  02:26:48.275  L86 [:Connect(]:     Players.LocalPlayer:GetPropertyChangedSignal("DevTouchMovementMode"):Connect(function() -- Line: 130  -  Edit
-  02:26:48.275  L90 [:Connect(function]:     UserGameSettings:GetPropertyChangedSignal("ComputerMovementMode"):Connect(function() -- Line: 134  -  Edit
-  02:26:48.275  L90 [:Connect(]:     UserGameSettings:GetPropertyChangedSignal("ComputerMovementMode"):Connect(function() -- Line: 134  -  Edit
-  02:26:48.275  L94 [:Connect(function]:     Players.LocalPlayer:GetPropertyChangedSignal("DevComputerMovementMode"):Connect(function() -- Line: 137  -  Edit
-  02:26:48.275  L94 [:Connect(]:     Players.LocalPlayer:GetPropertyChangedSignal("DevComputerMovementMode"):Connect(function() -- Line: 137  -  Edit
-  02:26:48.275  L101 [:Connect(function]:     GuiService:GetPropertyChangedSignal("TouchControlsEnabled"):Connect(function() -- Line: 146  -  Edit
-  02:26:48.275  L101 [:Connect(]:     GuiService:GetPropertyChangedSignal("TouchControlsEnabled"):Connect(function() -- Line: 146  -  Edit
-  02:26:48.275  L106 [:Connect(function]:     UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function() -- Line: 151  -  Edit
-  02:26:48.275  L106 [:Connect(]:     UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function() -- Line: 151  -  Edit
-  02:26:48.275  L113 [:Connect(function]:         u5.playerGuiAddedConn = Players.LocalPlayer.ChildAdded:Connect(function(p9) -- Line: 157  -  Edit
-  02:26:48.275  L113 [:Connect(]:         u5.playerGuiAddedConn = Players.LocalPlayer.ChildAdded:Connect(function(p9) -- Line: 157  -  Edit
-  02:26:48.275  L536 [:Connect(function]:     u61.humanoidSeatedConn = u61.humanoid.Seated:Connect(function(p63, p64) -- Line: 567  -  Edit
-  02:26:48.275  L536 [:Connect(]:     u61.humanoidSeatedConn = u61.humanoid.Seated:Connect(function(p63, p64) -- Line: 567  -  Edit
-  02:26:48.275  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.ControlModule.AvatarAbilitiesInterface  -  Edit
-  02:26:48.275  CLASS: ModuleScript  -  Edit
-  02:26:48.275  L34 [:Connect(function]:             u4 = u3:GetPropertyChangedSignal("EvaluateStateMachine"):Connect(function() -- Line: 33  -  Edit
-  02:26:48.275  L34 [:Connect(]:             u4 = u3:GetPropertyChangedSignal("EvaluateStateMachine"):Connect(function() -- Line: 33  -  Edit
-  02:26:48.275  L51 [:Connect(]:             LocalPlayer.characterAdded:Connect(characterAdded);  -  Edit
-  02:26:48.275  L66 [:Connect(]:                 LocalPlayer.characterAdded:Connect(characterAdded);  -  Edit
-  02:26:48.275  L92 [:Connect(]:                 LocalPlayer.characterAdded:Connect(characterAdded);  -  Edit
-  02:26:48.276  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.ControlModule.VRNavigation  -  Edit
-  02:26:48.276  CLASS: ModuleScript  -  Edit
-  02:26:48.276  L512 [:Connect(function]:         u60.navigationRequestedConn = VRService.NavigationRequested:Connect(function(p62, p63) -- Line: 442  -  Edit
-  02:26:48.276  L512 [:Connect(]:         u60.navigationRequestedConn = VRService.NavigationRequested:Connect(function(p62, p63) -- Line: 442  -  Edit
-  02:26:48.276  L516 [:Connect(function]:         u60.heartbeatConn = RunService.Heartbeat:Connect(function(p64) -- Line: 443  -  Edit
-  02:26:48.276  L516 [:Connect(]:         u60.heartbeatConn = RunService.Heartbeat:Connect(function(p64) -- Line: 443  -  Edit
-  02:26:48.276  L525 [:Connect(function]:         u60.userCFrameEnabledConn = VRService.UserCFrameEnabled:Connect(function() -- Line: 449  -  Edit
-  02:26:48.276  L525 [:Connect(]:         u60.userCFrameEnabledConn = VRService.UserCFrameEnabled:Connect(function() -- Line: 449  -  Edit
-  02:26:48.276  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.ControlModule.Gamepad  -  Edit
-  02:26:48.276  CLASS: ModuleScript  -  Edit
-  02:26:48.276  L233 [:Connect(function]:     u27.gamepadConnectedConn = UserInputService.GamepadConnected:Connect(function(p28) -- Line: 244  -  Edit
-  02:26:48.276  L233 [:Connect(]:     u27.gamepadConnectedConn = UserInputService.GamepadConnected:Connect(function(p28) -- Line: 244  -  Edit
-  02:26:48.276  L237 [:Connect(function]:     u27.gamepadDisconnectedConn = UserInputService.GamepadDisconnected:Connect(function(p29) -- Line: 248  -  Edit
-  02:26:48.276  L237 [:Connect(]:     u27.gamepadDisconnectedConn = UserInputService.GamepadDisconnected:Connect(function(p29) -- Line: 248  -  Edit
-  02:26:48.276  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.ControlModule.TouchJump  -  Edit
-  02:26:48.277  CLASS: ModuleScript  -  Edit
-  02:26:48.277  L64 [:Connect(function]:         u7._connectionUtil:trackConnection("JUMP_INPUT_ENDED", u7.jumpButton.InputEnded:Connect(function(p9) -- Line: 105  -  Edit
-  02:26:48.277  L64 [:Connect(]:         u7._connectionUtil:trackConnection("JUMP_INPUT_ENDED", u7.jumpButton.InputEnded:Connect(function(p9) -- Line: 105  -  Edit
-  02:26:48.277  L70 [:Connect(function]:         u7._connectionUtil:trackConnection("MENU_OPENED", GuiService.MenuOpened:Connect(function() -- Line: 115  -  Edit
-  02:26:48.277  L70 [:Connect(]:         u7._connectionUtil:trackConnection("MENU_OPENED", GuiService.MenuOpened:Connect(function() -- Line: 115  -  Edit
-  02:26:48.277  L113 [:Connect(]:         u11._connectionUtil:trackConnection("HUMANOID_JUMP_POWER", p12:GetPropertyChangedSignal("JumpPower"):Connect(update));  -  Edit
-  02:26:48.277  L114 [:Connect(]:         u11._connectionUtil:trackConnection("HUMANOID_JUMP_HEIGHT", p12:GetPropertyChangedSignal("JumpHeight"):Connect(update));  -  Edit
-  02:26:48.277  L115 [:Connect(function]:         u11._connectionUtil:trackConnection("HUMANOID_STATE_ENABLED_CHANGED", p12.StateEnabledChanged:Connect(function(p13, p14) -- Line: 160  -  Edit
-  02:26:48.277  L115 [:Connect(]:         u11._connectionUtil:trackConnection("HUMANOID_STATE_ENABLED_CHANGED", p12.StateEnabledChanged:Connect(function(p13, p14) -- Line: 160  -  Edit
-  02:26:48.277  L208 [:Connect(]:     u19.absoluteSizeChangedConn = u19.parentUIFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(ResizeJumpButton);  -  Edit
-  02:26:48.277  L211 [:Connect(]:         u19.avatarAbilitiesEnabledChangedConn = u1.GetEnabledChangedSignal():Connect(ResizeJumpButton);  -  Edit
-  02:26:48.278  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.ControlModule.ClickToMoveController  -  Edit
-  02:26:48.278  CLASS: ModuleScript  -  Edit
-  02:26:48.278  L160 [:Connect(function]:         u29 = CollectionService:GetInstanceAddedSignal(u28):Connect(function(p33) -- Line: 147  -  Edit
-  02:26:48.278  L160 [:Connect(]:         u29 = CollectionService:GetInstanceAddedSignal(u28):Connect(function(p33) -- Line: 147  -  Edit
-  02:26:48.278  L164 [:Connect(function]:         u30 = CollectionService:GetInstanceRemovedSignal(u28):Connect(function(p34) -- Line: 151  -  Edit
-  02:26:48.278  L164 [:Connect(]:         u30 = CollectionService:GetInstanceRemovedSignal(u28):Connect(function(p34) -- Line: 151  -  Edit
-  02:26:48.278  L456 [:Connect(function]:                     u50.BlockedConn = u50.pathResult.Blocked:Connect(function(p67) -- Line: 390  -  Edit
-  02:26:48.278  L456 [:Connect(]:                     u50.BlockedConn = u50.pathResult.Blocked:Connect(function(p67) -- Line: 390  -  Edit
-  02:26:48.278  L681 [:Connect(function]:         u50.SeatedConn = u50.Humanoid.Seated:Connect(function(p95, p96) -- Line: 626  -  Edit
-  02:26:48.278  L681 [:Connect(]:         u50.SeatedConn = u50.Humanoid.Seated:Connect(function(p95, p96) -- Line: 626  -  Edit
-  02:26:48.278  L685 [:Connect(function]:         u50.DiedConn = u50.Humanoid.Died:Connect(function() -- Line: 627  -  Edit
-  02:26:48.278  L685 [:Connect(]:         u50.DiedConn = u50.Humanoid.Died:Connect(function() -- Line: 627  -  Edit
-  02:26:48.278  L689 [:Connect(function]:         u50.TeleportedConn = u50.Humanoid.RootPart:GetPropertyChangedSignal("CFrame"):Connect(function() -- Line: 628  -  Edit
-  02:26:48.278  L689 [:Connect(]:         u50.TeleportedConn = u50.Humanoid.RootPart:GetPropertyChangedSignal("CFrame"):Connect(function() -- Line: 628  -  Edit
-  02:26:48.278  L834 [:Connect(function]:     u109 = p111.Finished.Event:Connect(function() -- Line: 709  -  Edit
-  02:26:48.278  L834 [:Connect(]:     u109 = p111.Finished.Event:Connect(function() -- Line: 709  -  Edit
-  02:26:48.278  L857 [:Connect(function]:     u110 = p111.PathFailed.Event:Connect(function() -- Line: 718  -  Edit
-  02:26:48.278  L857 [:Connect(]:     u110 = p111.PathFailed.Event:Connect(function() -- Line: 718  -  Edit
-  02:26:48.278  L1337 [:Connect(function]:     u161.inputBeganConn = UserInputService.InputBegan:Connect(function(p163, p164) -- Line: 944  -  Edit
-  02:26:48.278  L1337 [:Connect(]:     u161.inputBeganConn = UserInputService.InputBegan:Connect(function(p163, p164) -- Line: 944  -  Edit
-  02:26:48.278  L1367 [:Connect(function]:     u161.inputChangedConn = UserInputService.InputChanged:Connect(function(p165, p166) -- Line: 961  -  Edit
-  02:26:48.278  L1367 [:Connect(]:     u161.inputChangedConn = UserInputService.InputChanged:Connect(function(p165, p166) -- Line: 961  -  Edit
-  02:26:48.278  L1373 [:Connect(function]:     u161.inputEndedConn = UserInputService.InputEnded:Connect(function(p167, p168) -- Line: 967  -  Edit
-  02:26:48.278  L1373 [:Connect(]:     u161.inputEndedConn = UserInputService.InputEnded:Connect(function(p167, p168) -- Line: 967  -  Edit
-  02:26:48.278  L1388 [:Connect(function]:     u161.tapConn = UserInputService.TouchTap:Connect(function(p169, p170) -- Line: 984  -  Edit
-  02:26:48.278  L1388 [:Connect(]:     u161.tapConn = UserInputService.TouchTap:Connect(function(p169, p170) -- Line: 984  -  Edit
-  02:26:48.278  L1393 [:Connect(function]:     u161.menuOpenedConnection = GuiService.MenuOpened:Connect(function() -- Line: 990  -  Edit
-  02:26:48.278  L1393 [:Connect(]:     u161.menuOpenedConnection = GuiService.MenuOpened:Connect(function() -- Line: 990  -  Edit
-  02:26:48.278  L1424 [:Connect(function]:             u161.humanoidDiedConn = p171.Died:Connect(function() -- Line: 1002  -  Edit
-  02:26:48.278  L1424 [:Connect(]:             u161.humanoidDiedConn = p171.Died:Connect(function() -- Line: 1002  -  Edit
-  02:26:48.278  L1429 [:Connect(function]:     u161.characterChildAddedConn = p162.ChildAdded:Connect(function(p172) -- Line: 1010  -  Edit
-  02:26:48.278  L1429 [:Connect(]:     u161.characterChildAddedConn = p162.ChildAdded:Connect(function(p172) -- Line: 1010  -  Edit
-  02:26:48.278  L1433 [:Connect(function]:     u161.characterChildRemovedConn = p162.ChildRemoved:Connect(function(p173) -- Line: 1013  -  Edit
-  02:26:48.278  L1433 [:Connect(]:     u161.characterChildRemovedConn = p162.ChildRemoved:Connect(function(p173) -- Line: 1013  -  Edit
-  02:26:48.278  L1444 [:Connect(function]:     u161.preferredInputChangedConnection = UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function() -- Line: 1024  -  Edit
-  02:26:48.278  L1444 [:Connect(]:     u161.preferredInputChangedConnection = UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function() -- Line: 1024  -  Edit
-  02:26:48.278  L1484 [:Connect(function]:             u177.onCharacterAddedConn = LocalPlayer.CharacterAdded:Connect(function(p181) -- Line: 1047  -  Edit
-  02:26:48.278  L1484 [:Connect(]:             u177.onCharacterAddedConn = LocalPlayer.CharacterAdded:Connect(function(p181) -- Line: 1047  -  Edit
-  02:26:48.279  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.ControlModule.DynamicThumbstick  -  Edit
-  02:26:48.279  CLASS: ModuleScript  -  Edit
-  02:26:48.279  L367 [:Connect(function]:     u44.TouchMovedCon = UserInputService.TouchMoved:Connect(function(p51: userdata, p52: boolean) -- Line: 376  -  Edit
-  02:26:48.279  L367 [:Connect(]:     u44.TouchMovedCon = UserInputService.TouchMoved:Connect(function(p51: userdata, p52: boolean) -- Line: 376  -  Edit
-  02:26:48.279  L512 [:Connect(]:     u54.absoluteSizeChangedConn = u55:GetPropertyChangedSignal("AbsoluteSize"):Connect(ResizeThumbstick);  -  Edit
-  02:26:48.279  L515 [:Connect(]:         u54.avatarAbilitiesEnabledChangedConn = u4.GetEnabledChangedSignal():Connect(ResizeThumbstick);  -  Edit
-  02:26:48.279  L536 [:Connect(]:             u61 = workspace_CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(onViewportSizeChanged);  -  Edit
-  02:26:48.279  L542 [:Connect(]:     workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(onCurrentCameraChanged);  -  Edit
-  02:26:48.279  L552 [:Connect(function]:     u54.onRenderSteppedConn = RunService.RenderStepped:Connect(function() -- Line: 561  -  Edit
-  02:26:48.279  L552 [:Connect(]:     u54.onRenderSteppedConn = RunService.RenderStepped:Connect(function() -- Line: 561  -  Edit
-  02:26:48.279  L604 [:Connect(function]:     u68 = u67:GetPropertyChangedSignal("CurrentScreenOrientation"):Connect(function() -- Line: 608  -  Edit
-  02:26:48.279  L604 [:Connect(]:     u68 = u67:GetPropertyChangedSignal("CurrentScreenOrientation"):Connect(function() -- Line: 608  -  Edit
-  02:26:48.279  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.ControlModule.TouchThumbstick  -  Edit
-  02:26:48.279  CLASS: ModuleScript  -  Edit
-  02:26:48.279  L141 [:Connect(]:     u10.absoluteSizeChangedConn = u11:GetPropertyChangedSignal("AbsoluteSize"):Connect(ResizeThumbstick);  -  Edit
-  02:26:48.279  L144 [:Connect(]:         u10.avatarAbilitiesEnabledChangedConn = u1.GetEnabledChangedSignal():Connect(ResizeThumbstick);  -  Edit
-  02:26:48.279  L184 [:Connect(function]:     u10.thumbstickFrame.InputBegan:Connect(function(p21: userdata) -- Line: 189  -  Edit
-  02:26:48.279  L184 [:Connect(]:     u10.thumbstickFrame.InputBegan:Connect(function(p21: userdata) -- Line: 189  -  Edit
-  02:26:48.279  L195 [:Connect(function]:     u10.onTouchMovedConn = UserInputService.TouchMoved:Connect(function(p22: userdata, p23: boolean) -- Line: 204  -  Edit
-  02:26:48.279  L195 [:Connect(]:     u10.onTouchMovedConn = UserInputService.TouchMoved:Connect(function(p22: userdata, p23: boolean) -- Line: 204  -  Edit
-  02:26:48.279  L214 [:Connect(function]:     u10.onTouchEndedConn = UserInputService.TouchEnded:Connect(function(p27, p28) -- Line: 214  -  Edit
-  02:26:48.279  L214 [:Connect(]:     u10.onTouchEndedConn = UserInputService.TouchEnded:Connect(function(p27, p28) -- Line: 214  -  Edit
-  02:26:48.279  L220 [:Connect(function]:     GuiService.MenuOpened:Connect(function() -- Line: 220  -  Edit
-  02:26:48.279  L220 [:Connect(]:     GuiService.MenuOpened:Connect(function() -- Line: 220  -  Edit
-  02:26:48.280  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.ControlModule.Keyboard  -  Edit
-  02:26:48.280  CLASS: ModuleScript  -  Edit
-  02:26:48.280  L138 [:Connect(]:     u26._connectionUtil:trackConnection("textBoxFocusReleased", UserInputService.TextBoxFocusReleased:Connect(onFocusReleased));  -  Edit
-  02:26:48.280  L139 [:Connect(function]:     u26._connectionUtil:trackConnection("textBoxFocused", UserInputService.TextBoxFocused:Connect(function(p27) -- Line: 143, Name: onTextFocusGained  -  Edit
-  02:26:48.280  L139 [:Connect(]:     u26._connectionUtil:trackConnection("textBoxFocused", UserInputService.TextBoxFocused:Connect(function(p27) -- Line: 143, Name: onTextFocusGained  -  Edit
-  02:26:48.280  L144 [:Connect(]:     u26._connectionUtil:trackConnection("windowFocusReleased", UserInputService.WindowFocused:Connect(onFocusReleased));  -  Edit
-  02:26:48.280  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule  -  Edit
-  02:26:48.280  CLASS: ModuleScript  -  Edit
-  02:26:48.280  L72 [:Connect(function]:     Players.PlayerAdded:Connect(function(p9) -- Line: 167  -  Edit
-  02:26:48.280  L72 [:Connect(]:     Players.PlayerAdded:Connect(function(p9) -- Line: 167  -  Edit
-  02:26:48.280  L78 [:Connect(function]:         Players.PlayerRemoving:Connect(function(p10) -- Line: 172  -  Edit
-  02:26:48.280  L78 [:Connect(]:         Players.PlayerRemoving:Connect(function(p10) -- Line: 172  -  Edit
-  02:26:48.280  L90 [:Connect(function]:         BindableToggleEvent:Connect(function() -- Line: 184  -  Edit
-  02:26:48.280  L90 [:Connect(]:         BindableToggleEvent:Connect(function() -- Line: 184  -  Edit
-  02:26:48.280  L105 [:Connect(function]:         Players.LocalPlayer:GetPropertyChangedSignal(v):Connect(function() -- Line: 196  -  Edit
-  02:26:48.280  L105 [:Connect(]:         Players.LocalPlayer:GetPropertyChangedSignal(v):Connect(function() -- Line: 196  -  Edit
-  02:26:48.280  L112 [:Connect(function]:         UserGameSettings:GetPropertyChangedSignal(v):Connect(function() -- Line: 202  -  Edit
-  02:26:48.280  L112 [:Connect(]:         UserGameSettings:GetPropertyChangedSignal(v):Connect(function() -- Line: 202  -  Edit
-  02:26:48.280  L118 [:Connect(function]:     game.Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() -- Line: 206  -  Edit
-  02:26:48.280  L118 [:Connect(]:     game.Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() -- Line: 206  -  Edit
-  02:26:48.280  L122 [:Connect(function]:     UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function() -- Line: 209  -  Edit
-  02:26:48.280  L122 [:Connect(]:     UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function() -- Line: 209  -  Edit
-  02:26:48.280  L386 [:Connect(function]:     u29.cameraSubjectChangedConn = CurrentCamera:GetPropertyChangedSignal("CameraSubject"):Connect(function() -- Line: 484  -  Edit
-  02:26:48.280  L386 [:Connect(]:     u29.cameraSubjectChangedConn = CurrentCamera:GetPropertyChangedSignal("CameraSubject"):Connect(function() -- Line: 484  -  Edit
-  02:26:48.280  L390 [:Connect(function]:     u29.cameraTypeChangedConn = CurrentCamera:GetPropertyChangedSignal("CameraType"):Connect(function() -- Line: 488  -  Edit
-  02:26:48.280  L390 [:Connect(]:     u29.cameraTypeChangedConn = CurrentCamera:GetPropertyChangedSignal("CameraType"):Connect(function() -- Line: 488  -  Edit
-  02:26:48.280  L501 [:Connect(function]:             u45.connectionUtil:trackConnection(`{u46.UserId}CharacterAdded`, u46.CharacterAdded:Connect(function(p47) -- Line: 596  -  Edit
-  02:26:48.280  L501 [:Connect(]:             u45.connectionUtil:trackConnection(`{u46.UserId}CharacterAdded`, u46.CharacterAdded:Connect(function(p47) -- Line: 596  -  Edit
-  02:26:48.280  L505 [:Connect(function]:             u45.connectionUtil:trackConnection(`{u46.UserId}CharacterRemoving`, u46.CharacterRemoving:Connect(function(p48) -- Line: 599  -  Edit
-  02:26:48.280  L505 [:Connect(]:             u45.connectionUtil:trackConnection(`{u46.UserId}CharacterRemoving`, u46.CharacterRemoving:Connect(function(p48) -- Line: 599  -  Edit
-  02:26:48.280  L511 [:Connect(function]:         u46.CharacterAdded:Connect(function(p49) -- Line: 604  -  Edit
-  02:26:48.281  L511 [:Connect(]:         u46.CharacterAdded:Connect(function(p49) -- Line: 604  -  Edit
-  02:26:48.281  L515 [:Connect(function]:         u46.CharacterRemoving:Connect(function(p50) -- Line: 607  -  Edit
-  02:26:48.281  L515 [:Connect(]:         u46.CharacterRemoving:Connect(function(p50) -- Line: 607  -  Edit
-  02:26:48.281  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.ZoomController  -  Edit
-  02:26:48.281  CLASS: ModuleScript  -  Edit
-  02:26:48.281  L21 [:Connect(]: LocalPlayer:GetPropertyChangedSignal("CameraMinZoomDistance"):Connect(updateBounds);  -  Edit
-  02:26:48.281  L22 [:Connect(]: LocalPlayer:GetPropertyChangedSignal("CameraMaxZoomDistance"):Connect(updateBounds);  -  Edit
-  02:26:48.281  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.ZoomController.Popper  -  Edit
-  02:26:48.281  CLASS: ModuleScript  -  Edit
-  02:26:48.281  L76 [:Connect(]:     u1:Connect("FieldOfView", updateProjection);  -  Edit
-  02:26:48.281  L77 [:Connect(]:     u1:Connect("ViewportSize", updateProjection);  -  Edit
-  02:26:48.281  L85 [:Connect(]:     u1:Connect("NearPlaneZ", function() -- Line: 73  -  Edit
-  02:26:48.281  L99 [:Connect(]:     u2:GetPropertyChangedSignal("FieldOfView"):Connect(v16);  -  Edit
-  02:26:48.281  L100 [:Connect(]:     u2:GetPropertyChangedSignal("ViewportSize"):Connect(v16);  -  Edit
-  02:26:48.281  L107 [:Connect(function]:     u2:GetPropertyChangedSignal("NearPlaneZ"):Connect(function() -- Line: 93  -  Edit
-  02:26:48.281  L107 [:Connect(]:     u2:GetPropertyChangedSignal("NearPlaneZ"):Connect(function() -- Line: 93  -  Edit
-  02:26:48.281  L154 [:Connect(]:         u3:trackConnection(`{u22.UserId}CharacterAdded`, u22.CharacterAdded:Connect(characterAdded));  -  Edit
-  02:26:48.281  L155 [:Connect(]:         u3:trackConnection(`{u22.UserId}CharacterRemoving`, u22.CharacterRemoving:Connect(characterRemoving));  -  Edit
-  02:26:48.281  L157 [:Connect(]:         u22.CharacterAdded:Connect(characterAdded);  -  Edit
-  02:26:48.281  L158 [:Connect(]:         u22.CharacterRemoving:Connect(characterRemoving);  -  Edit
-  02:26:48.281  L190 [:Connect(]: Players.PlayerAdded:Connect(playerAdded);  -  Edit
-  02:26:48.281  L191 [:Connect(]: Players.PlayerRemoving:Connect(playerRemoving);  -  Edit
-  02:26:48.281  L209 [:Connect(]:     u1:Connect("CameraSubject", function() -- Line: 174  -  Edit
-  02:26:48.281  L228 [:Connect(function]:     u2:GetPropertyChangedSignal("CameraSubject"):Connect(function() -- Line: 185  -  Edit
-  02:26:48.281  L228 [:Connect(]:     u2:GetPropertyChangedSignal("CameraSubject"):Connect(function() -- Line: 185  -  Edit
-  02:26:48.282  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.TransparencyController  -  Edit
-  02:26:48.282  CLASS: ModuleScript  -  Edit
-  02:26:48.282  L95 [:Connect(function]:     u11.descendantAddedConn = u12.DescendantAdded:Connect(function(p13) -- Line: 103  -  Edit
-  02:26:48.282  L95 [:Connect(]:     u11.descendantAddedConn = u12.DescendantAdded:Connect(function(p13) -- Line: 103  -  Edit
-  02:26:48.282  L103 [:Connect(function]:                 u11.toolDescendantAddedConns[p13] = p13.DescendantAdded:Connect(function(p14) -- Line: 111  -  Edit
-  02:26:48.282  L103 [:Connect(]:                 u11.toolDescendantAddedConns[p13] = p13.DescendantAdded:Connect(function(p14) -- Line: 111  -  Edit
-  02:26:48.282  L116 [:Connect(function]:                 u11.toolDescendantRemovingConns[p13] = p13.DescendantRemoving:Connect(function(p15) -- Line: 119  -  Edit
-  02:26:48.282  L116 [:Connect(]:                 u11.toolDescendantRemovingConns[p13] = p13.DescendantRemoving:Connect(function(p15) -- Line: 119  -  Edit
-  02:26:48.282  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.OrbitalCamera  -  Edit
-  02:26:48.282  CLASS: ModuleScript  -  Edit
-  02:26:48.282  L68 [:Connect(function]:         u4.changedSignalConnections[u5] = v8.Changed:Connect(function(p9) -- Line: 105  -  Edit
-  02:26:48.282  L68 [:Connect(]:         u4.changedSignalConnections[u5] = v8.Changed:Connect(function(p9) -- Line: 105  -  Edit
-  02:26:48.283  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.VRVehicleCamera  -  Edit
-  02:26:48.283  CLASS: ModuleScript  -  Edit
-  02:26:48.283  L149 [:Connect(function]:     RunService.Stepped:Connect(function(p32: number, p33: number) -- Line: 143  -  Edit
-  02:26:48.283  L149 [:Connect(]:     RunService.Stepped:Connect(function(p32: number, p33: number) -- Line: 143  -  Edit
-  02:26:48.283  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.VehicleCamera  -  Edit
-  02:26:48.283  CLASS: ModuleScript  -  Edit
-  02:26:48.283  L31 [:Connect(function]: RunService.Stepped:Connect(function(p9, p10) -- Line: 42  -  Edit
-  02:26:48.283  L31 [:Connect(]: RunService.Stepped:Connect(function(p9, p10) -- Line: 42  -  Edit
-  02:26:48.283  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.VRBaseCamera  -  Edit
-  02:26:48.283  CLASS: ModuleScript  -  Edit
-  02:26:48.283  L64 [:Connect(function]:         u9.gamepadResetConnection = CameraInput.gamepadReset:Connect(function() -- Line: 88  -  Edit
-  02:26:48.283  L64 [:Connect(]:         u9.gamepadResetConnection = CameraInput.gamepadReset:Connect(function() -- Line: 88  -  Edit
-  02:26:48.283  L68 [:Connect(function]:         u9.thirdPersonOptionChanged = VRService:GetPropertyChangedSignal("ThirdPersonFollowCamEnabled"):Connect(function() -- Line: 93  -  Edit
-  02:26:48.283  L68 [:Connect(]:         u9.thirdPersonOptionChanged = VRService:GetPropertyChangedSignal("ThirdPersonFollowCamEnabled"):Connect(function() -- Line: 93  -  Edit
-  02:26:48.283  L72 [:Connect(function]:         u9.vrRecentered = VRService.UserCFrameChanged:Connect(function(p10, p11) -- Line: 97  -  Edit
-  02:26:48.284  L72 [:Connect(]:         u9.vrRecentered = VRService.UserCFrameChanged:Connect(function(p10, p11) -- Line: 97  -  Edit
-  02:26:48.284  L125 [:Connect(function]:         u12.cameraHeadScaleChangedConn = workspace_CurrentCamera:GetPropertyChangedSignal("HeadScale"):Connect(function() -- Line: 149  -  Edit
-  02:26:48.284  L125 [:Connect(]:         u12.cameraHeadScaleChangedConn = workspace_CurrentCamera:GetPropertyChangedSignal("HeadScale"):Connect(function() -- Line: 149  -  Edit
-  02:26:48.284  L208 [:Connect(function]:         RunService.RenderStepped:Connect(function(p24) -- Line: 237  -  Edit
-  02:26:48.284  L208 [:Connect(]:         RunService.RenderStepped:Connect(function(p24) -- Line: 237  -  Edit
-  02:26:48.284  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.VRCamera  -  Edit
-  02:26:48.284  CLASS: ModuleScript  -  Edit
-  02:26:48.284  L372 [:Connect(function]:             u52.avatarGesturesChangedConn = VRService:GetPropertyChangedSignal("AvatarGestures"):Connect(function() -- Line: 476  -  Edit
-  02:26:48.284  L372 [:Connect(]:             u52.avatarGesturesChangedConn = VRService:GetPropertyChangedSignal("AvatarGestures"):Connect(function() -- Line: 476  -  Edit
-  02:26:48.284  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.MouseLockController  -  Edit
-  02:26:48.284  CLASS: ModuleScript  -  Edit
-  02:26:48.284  L37 [:Connect(function]:         BoundKeys.Changed:Connect(function(p3) -- Line: 58  -  Edit
-  02:26:48.284  L37 [:Connect(]:         BoundKeys.Changed:Connect(function(p3) -- Line: 58  -  Edit
-  02:26:48.284  L44 [:Connect(function]:     GameSettings.Changed:Connect(function(p4) -- Line: 65  -  Edit
-  02:26:48.284  L44 [:Connect(]:     GameSettings.Changed:Connect(function(p4) -- Line: 65  -  Edit
-  02:26:48.284  L50 [:Connect(function]:     Players.LocalPlayer:GetPropertyChangedSignal("DevEnableMouseLock"):Connect(function() -- Line: 72  -  Edit
-  02:26:48.284  L50 [:Connect(]:     Players.LocalPlayer:GetPropertyChangedSignal("DevEnableMouseLock"):Connect(function() -- Line: 72  -  Edit
-  02:26:48.284  L54 [:Connect(function]:     Players.LocalPlayer:GetPropertyChangedSignal("DevComputerMovementMode"):Connect(function() -- Line: 77  -  Edit
-  02:26:48.284  L54 [:Connect(]:     Players.LocalPlayer:GetPropertyChangedSignal("DevComputerMovementMode"):Connect(function() -- Line: 77  -  Edit
-  02:26:48.284  L58 [:Connect(function]:     UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function() -- Line: 81  -  Edit
-  02:26:48.284  L58 [:Connect(]:     UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function() -- Line: 81  -  Edit
-  02:26:48.285  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.Invisicam  -  Edit
-  02:26:48.285  CLASS: ModuleScript  -  Edit
-  02:26:48.285  L377 [:Connect(function]:     u88.childAddedConn = p89.ChildAdded:Connect(function(p91) -- Line: 433, Name: childAdded  -  Edit
-  02:26:48.285  L377 [:Connect(]:     u88.childAddedConn = p89.ChildAdded:Connect(function(p91) -- Line: 433, Name: childAdded  -  Edit
-  02:26:48.285  L393 [:Connect(function]:     u88.childRemovedConn = p89.ChildRemoved:Connect(function(p92) -- Line: 449, Name: childRemoved  -  Edit
-  02:26:48.285  L393 [:Connect(]:     u88.childRemovedConn = p89.ChildRemoved:Connect(function(p92) -- Line: 449, Name: childRemoved  -  Edit
-  02:26:48.285  L463 [:Connect(function]:         u102 = u97.humanoidRootPart.AncestryChanged:Connect(function(p103, p104) -- Line: 511  -  Edit
-  02:26:48.285  L463 [:Connect(]:         u102 = u97.humanoidRootPart.AncestryChanged:Connect(function(p103, p104) -- Line: 511  -  Edit
-  02:26:48.285  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.BaseCamera  -  Edit
-  02:26:48.285  CLASS: ModuleScript  -  Edit
-  02:26:48.285  L65 [:Connect(function]:     u4._connections:trackConnection("CHARACTER_ADDED", LocalPlayer.CharacterAdded:Connect(function(p5) -- Line: 135  -  Edit
-  02:26:48.285  L65 [:Connect(]:     u4._connections:trackConnection("CHARACTER_ADDED", LocalPlayer.CharacterAdded:Connect(function(p5) -- Line: 135  -  Edit
-  02:26:48.285  L70 [:Connect(function]:     u4._connections:trackConnection("CAMERA_MODE_CHANGED", LocalPlayer:GetPropertyChangedSignal("CameraMode"):Connect(function() -- Line: 140  -  Edit
-  02:26:48.285  L70 [:Connect(]:     u4._connections:trackConnection("CAMERA_MODE_CHANGED", LocalPlayer:GetPropertyChangedSignal("CameraMode"):Connect(function() -- Line: 140  -  Edit
-  02:26:48.285  L74 [:Connect(function]:     u4._connections:trackConnection("CAMERA_MIN_DISTANCE_CHANGED", LocalPlayer:GetPropertyChangedSignal("CameraMinZoomDistance"):Connect(function() -- Line: 143  -  Edit
-  02:26:48.285  L74 [:Connect(]:     u4._connections:trackConnection("CAMERA_MIN_DISTANCE_CHANGED", LocalPlayer:GetPropertyChangedSignal("CameraMinZoomDistance"):Connect(function() -- Line: 143  -  Edit
-  02:26:48.285  L78 [:Connect(function]:     u4._connections:trackConnection("CAMERA_MAX_DISTANCE_CHANGED", LocalPlayer:GetPropertyChangedSignal("CameraMaxZoomDistance"):Connect(function() -- Line: 146  -  Edit
-  02:26:48.285  L78 [:Connect(]:     u4._connections:trackConnection("CAMERA_MAX_DISTANCE_CHANGED", LocalPlayer:GetPropertyChangedSignal("CameraMaxZoomDistance"):Connect(function() -- Line: 146  -  Edit
-  02:26:48.285  L334 [:Connect(function]:         u25.cameraSubjectChangedConn = CurrentCamera:GetPropertyChangedSignal("CameraSubject"):Connect(function() -- Line: 427  -  Edit
-  02:26:48.285  L334 [:Connect(]:         u25.cameraSubjectChangedConn = CurrentCamera:GetPropertyChangedSignal("CameraSubject"):Connect(function() -- Line: 427  -  Edit
-  02:26:48.285  L409 [:Connect(function]:     u35.gamepadZoomPressConnection = CameraInput.gamepadZoomPress:Connect(function() -- Line: 496  -  Edit
-  02:26:48.285  L409 [:Connect(]:     u35.gamepadZoomPressConnection = CameraInput.gamepadZoomPress:Connect(function() -- Line: 496  -  Edit
-  02:26:48.285  L427 [:Connect(function]:     u35.cameraChangedConn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() -- Line: 508  -  Edit
-  02:26:48.285  L427 [:Connect(]:     u35.cameraChangedConn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() -- Line: 508  -  Edit
-  02:26:48.286  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CameraModule.CameraInput  -  Edit
-  02:26:48.286  CLASS: ModuleScript  -  Edit
-  02:26:48.286  L26 [:Connect(function]: UserInputService.InputBegan:Connect(function(p5, p6) -- Line: 46  -  Edit
-  02:26:48.286  L26 [:Connect(]: UserInputService.InputBegan:Connect(function(p5, p6) -- Line: 46  -  Edit
-  02:26:48.286  L32 [:Connect(function]: UserInputService.InputEnded:Connect(function(p7, p8) -- Line: 52  -  Edit
-  02:26:48.286  L32 [:Connect(]: UserInputService.InputEnded:Connect(function(p7, p8) -- Line: 52  -  Edit
-  02:26:48.286  L464 [:Connect(]:     table.insert(u21, UserInputService.InputBegan:Connect(inputBegan));  -  Edit
-  02:26:48.286  L465 [:Connect(]:     table.insert(u21, UserInputService.InputChanged:Connect(inputChanged));  -  Edit
-  02:26:48.286  L466 [:Connect(]:     table.insert(u21, UserInputService.InputEnded:Connect(inputEnded));  -  Edit
-  02:26:48.286  L467 [:Connect(]:     table.insert(u21, UserInputService.PointerAction:Connect(pointerAction));  -  Edit
-  02:26:48.286  L486 [:Connect(]: UserInputService.WindowFocused:Connect(resetInputDevices);  -  Edit
-  02:26:48.286  L487 [:Connect(]: UserInputService.WindowFocusReleased:Connect(resetInputDevices);  -  Edit
-  02:26:48.286  L490 [:Connect(]:     UserInputService.TextBoxFocusReleased:Connect(resetInputDevices);  -  Edit
-  02:26:48.286  L539 [:Connect(function]:     u82 = Event:Connect(function() -- Line: 578  -  Edit
-  02:26:48.286  L539 [:Connect(]:     u82 = Event:Connect(function() -- Line: 578  -  Edit
-  02:26:48.286  L544 [:Connect(function]:     u83 = Event2:Connect(function() -- Line: 583  -  Edit
-  02:26:48.286  L544 [:Connect(]:     u83 = Event2:Connect(function() -- Line: 583  -  Edit
-  02:26:48.286  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CommonUtils.CameraWrapper  -  Edit
-  02:26:48.286  CLASS: ModuleScript  -  Edit
-  02:26:48.286  L27 [:Connect(]:         p3._connectionUtil:trackConnection(i, p3._camera:GetPropertyChangedSignal(i):Connect(v));  -  Edit
-  02:26:48.286  L38 [:Connect(function]:     u4._cameraChangedConnection = game.Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() -- Line: 72  -  Edit
-  02:26:48.286  L38 [:Connect(]:     u4._cameraChangedConnection = game.Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() -- Line: 72  -  Edit
-  02:26:48.286  L67 [:Connect(]:     p6._connectionUtil:trackConnection(p7, p6._camera:GetPropertyChangedSignal(p7):Connect(p8));  -  Edit
-  02:26:48.286  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerModule.CommonUtils.CharacterUtil  -  Edit
-  02:26:48.286  CLASS: ModuleScript  -  Edit
-  02:26:48.286  L22 [:Connect(function]:     u1._connectionUtil:trackConnection("LOCAL_PLAYER", Players:GetPropertyChangedSignal("LocalPlayer"):Connect(function() -- Line: 66  -  Edit
-  02:26:48.286  L22 [:Connect(]:     u1._connectionUtil:trackConnection("LOCAL_PLAYER", Players:GetPropertyChangedSignal("LocalPlayer"):Connect(function() -- Line: 66  -  Edit
-  02:26:48.286  L29 [:Connect(]:     return u1._getOrCreateBoundEvent("LOCAL_PLAYER").Event:Connect(p2);  -  Edit
-  02:26:48.286  L53 [:Connect(function]:         u1._connectionUtil:trackConnection("CHARACTER_ADDED", p4.CharacterAdded:Connect(function(p5) -- Line: 98  -  Edit
-  02:26:48.286  L53 [:Connect(]:         u1._connectionUtil:trackConnection("CHARACTER_ADDED", p4.CharacterAdded:Connect(function(p5) -- Line: 98  -  Edit
-  02:26:48.287  L60 [:Connect(]:     return u1._getOrCreateBoundEvent("CHARACTER_ADDED").Event:Connect(u3);  -  Edit
-  02:26:48.287  L90 [:Connect(function]:         u1._connectionUtil:trackConnection("CHARACTER_CHILD_ADDED", p12.ChildAdded:Connect(function(p13) -- Line: 135  -  Edit
-  02:26:48.287  L90 [:Connect(]:         u1._connectionUtil:trackConnection("CHARACTER_CHILD_ADDED", p12.ChildAdded:Connect(function(p13) -- Line: 135  -  Edit
-  02:26:48.287  L98 [:Connect(]:     return u1._getOrCreateBoundEvent("CHARACTER_CHILD_ADDED" .. u9 .. u10).Event:Connect(u11);  -  Edit
-  02:26:48.287  
-SCRIPT: StarterPlayer.StarterPlayerScripts.RbxCharacterSounds  -  Edit
-  02:26:48.287  CLASS: LocalScript  -  Edit
-  02:26:48.287  L560 [:Connect(function]:     local u64 = humanoid.StateChanged:Connect(function(p60, p61) -- Line: 369  -  Edit
-  02:26:48.287  L560 [:Connect(]:     local u64 = humanoid.StateChanged:Connect(function(p60, p61) -- Line: 369  -  Edit
-  02:26:48.287  L574 [:Connect(function]:     local u68 = RunService.Stepped:Connect(function(p65: any, p66: number) -- Line: 377  -  Edit
-  02:26:48.287  L574 [:Connect(]:     local u68 = RunService.Stepped:Connect(function(p65: any, p66: number) -- Line: 377  -  Edit
-  02:26:48.287  L626 [:Connect(]:     table.insert(v74, p73.CharacterAdded:Connect(characterAdded));  -  Edit
-  02:26:48.287  L627 [:Connect(]:     table.insert(v74, p73.CharacterRemoving:Connect(characterRemoving));  -  Edit
-  02:26:48.287  L651 [:Connect(]: Players.PlayerAdded:Connect(playerAdded);  -  Edit
-  02:26:48.287  L652 [:Connect(]: Players.PlayerRemoving:Connect(playerRemoving);  -  Edit
-  02:26:48.287  
-SCRIPT: StarterPlayer.StarterPlayerScripts.RbxCharacterSounds.AtomicBinding  -  Edit
-  02:26:48.287  CLASS: ModuleScript  -  Edit
-  02:26:48.287  L232 [:Connect(]:             table.insert(p33.connections, u34.ChildAdded:Connect(processAddChild));  -  Edit
-  02:26:48.287  L233 [:Connect(]:             table.insert(p33.connections, u34.ChildRemoved:Connect(processDeleteChild));  -  Edit
-  02:26:48.288  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.ChatTags  -  Edit
-  02:26:48.288  CLASS: LocalScript  -  Edit
-  02:26:48.288  L789 [:Connect(]: Players.PlayerAdded:Connect(AnnounceTop);  -  Edit
-  02:26:48.288  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.WorldDetails  -  Edit
-  02:26:48.288  CLASS: LocalScript  -  Edit
-  02:26:48.288  L228 [:Connect(function]:     u32.Added = p31.DescendantAdded:Connect(function(p33) -- Line: 141  -  Edit
-  02:26:48.288  L228 [:Connect(]:     u32.Added = p31.DescendantAdded:Connect(function(p33) -- Line: 141  -  Edit
-  02:26:48.288  L232 [:Connect(function]:     u32.Removing = p31.DescendantRemoving:Connect(function(p34) -- Line: 144  -  Edit
-  02:26:48.288  L232 [:Connect(]:     u32.Removing = p31.DescendantRemoving:Connect(function(p34) -- Line: 144  -  Edit
-  02:26:48.288  L288 [:Connect(function]:     u39.Added = p38.ChildAdded:Connect(function(p40) -- Line: 170  -  Edit
-  02:26:48.288  L288 [:Connect(]:     u39.Added = p38.ChildAdded:Connect(function(p40) -- Line: 170  -  Edit
-  02:26:48.288  L292 [:Connect(function]:     u39.Removing = p38.ChildRemoved:Connect(function(p41) -- Line: 171  -  Edit
-  02:26:48.288  L292 [:Connect(]:     u39.Removing = p38.ChildRemoved:Connect(function(p41) -- Line: 171  -  Edit
-  02:26:48.288  L442 [:Connect(]:     p53.ChildAdded:Connect(WatchIsland);  -  Edit
-  02:26:48.288  L443 [:Connect(]:     p53.ChildRemoved:Connect(UnwatchIsland);  -  Edit
-  02:26:48.288  L455 [:Connect(function]:     u54 = __World.ChildAdded:Connect(function(p55) -- Line: 276  -  Edit
-  02:26:48.288  L455 [:Connect(]:     u54 = __World.ChildAdded:Connect(function(p55) -- Line: 276  -  Edit
-  02:26:48.288  L466 [:Connect(function]: RunService.Heartbeat:Connect(function() -- Line: 284  -  Edit
-  02:26:48.288  L466 [:Connect(]: RunService.Heartbeat:Connect(function() -- Line: 284  -  Edit
-  02:26:48.289  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.MovimentController  -  Edit
-  02:26:48.289  CLASS: LocalScript  -  Edit
-  02:26:48.289  L780 [:Connect(]:     table.insert(u14, Humanoid.StateChanged:Connect(OnStateChanged));  -  Edit
-  02:26:48.289  L837 [:Connect(]: LocalPlayer.CharacterAdded:Connect(SetupCharacter);  -  Edit
-  02:26:48.289  L843 [:Connect(]: MovimentEvent.Event:Connect(BindEvent);  -  Edit
-  02:26:48.289  L846 [:Connect(]: UserInputService.JumpRequest:Connect(DoubleJump);  -  Edit
-  02:26:48.289  L847 [:Connect(]: RunService.Heartbeat:Connect(Update);  -  Edit
-  02:26:48.289  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.MusicLoop  -  Edit
-  02:26:48.289  CLASS: LocalScript  -  Edit
-  02:26:48.289  L35 [:Connect(]:     ReplicatedStorage:GetAttributeChangedSignal(v):Connect(Refresh);  -  Edit
-  02:26:48.289  L39 [:Connect(]:     workspace:GetAttributeChangedSignal(v):Connect(Refresh);  -  Edit
-  02:26:48.289  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.TopBarHandler  -  Edit
-  02:26:48.289  CLASS: LocalScript  -  Edit
-  02:26:48.289  L15 [ReferenceBridge("GENERAL_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.289  L329 [:Connect(]:     v:getInstance("IconLabel"):GetPropertyChangedSignal("TextBounds"):Connect(EqualizeDropdown);  -  Edit
-  02:26:48.289  L330 [:Connect(]:     v:getInstance("IconImage"):GetPropertyChangedSignal("AbsoluteSize"):Connect(EqualizeDropdown);  -  Edit
-  02:26:48.289  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.MobileShiftLock  -  Edit
-  02:26:48.289  CLASS: LocalScript  -  Edit
-  02:26:48.289  L262 [:Connect(function]:     u3.Activated:Connect(function() -- Line: 150  -  Edit
-  02:26:48.290  L262 [:Connect(]:     u3.Activated:Connect(function() -- Line: 150  -  Edit
-  02:26:48.290  L425 [:Connect(function]:     LocalPlayer.CharacterAdded:Connect(function() -- Line: 184  -  Edit
-  02:26:48.290  L425 [:Connect(]:     LocalPlayer.CharacterAdded:Connect(function() -- Line: 184  -  Edit
-  02:26:48.290  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.WarnHandler  -  Edit
-  02:26:48.290  CLASS: LocalScript  -  Edit
-  02:26:48.290  L17 [:Connect(function]: v1:Connect(function(p3) -- Line: 21  -  Edit
-  02:26:48.290  L17 [:Connect(]: v1:Connect(function(p3) -- Line: 21  -  Edit
-  02:26:48.290  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.EnemyClient  -  Edit
-  02:26:48.290  CLASS: LocalScript  -  Edit
-  02:26:48.290  L20 [ReferenceBridge("ENEMY_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("ENEMY_EVENT");  -  Edit
-  02:26:48.290  L211 [:Connect(function]:     u24.Connections = { v26.Triggered:Connect(function() -- Line: 235  -  Edit
-  02:26:48.290  L211 [:Connect(]:     u24.Connections = { v26.Triggered:Connect(function() -- Line: 235  -  Edit
-  02:26:48.290  L214 [:Connect(function]:         end), v27.Triggered:Connect(function() -- Line: 238  -  Edit
-  02:26:48.290  L214 [:Connect(]:         end), v27.Triggered:Connect(function() -- Line: 238  -  Edit
-  02:26:48.290  L1199 [:Connect(function]: u1:Connect(function(p106) -- Line: 746  -  Edit
-  02:26:48.290  L1199 [:Connect(]: u1:Connect(function(p106) -- Line: 746  -  Edit
-  02:26:48.291  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.PetClient  -  Edit
-  02:26:48.291  CLASS: LocalScript  -  Edit
-  02:26:48.291  L13 [ReferenceBridge("PET_EVENT")]: local v1 = BridgeNet2.ReferenceBridge("PET_EVENT");  -  Edit
-  02:26:48.291  L72 [:Connect(function]: v1:Connect(function(p11) -- Line: 80  -  Edit
-  02:26:48.291  L72 [:Connect(]: v1:Connect(function(p11) -- Line: 80  -  Edit
-  02:26:48.291  L91 [:Connect(function]: Players.PlayerAdded:Connect(function(p14) -- Line: 99  -  Edit
-  02:26:48.291  L91 [:Connect(]: Players.PlayerAdded:Connect(function(p14) -- Line: 99  -  Edit
-  02:26:48.292  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.SkillTester  -  Edit
-  02:26:48.292  CLASS: LocalScript  -  Edit
-  02:26:48.292  L885 [:Connect(function]:         v110.Activated:Connect(function() -- Line: 630  -  Edit
-  02:26:48.292  L885 [:Connect(]:         v110.Activated:Connect(function() -- Line: 630  -  Edit
-  02:26:48.292  L1081 [:Connect(function]:         v128.Activated:Connect(function() -- Line: 712  -  Edit
-  02:26:48.292  L1081 [:Connect(]:         v128.Activated:Connect(function() -- Line: 712  -  Edit
-  02:26:48.292  L1357 [:Connect(function]:     Panel.Header.Collapse.Activated:Connect(function() -- Line: 825  -  Edit
-  02:26:48.292  L1357 [:Connect(]:     Panel.Header.Collapse.Activated:Connect(function() -- Line: 825  -  Edit
-  02:26:48.292  L1373 [:Connect(function]:     u20.Mini.Activated:Connect(function() -- Line: 828  -  Edit
-  02:26:48.292  L1373 [:Connect(]:     u20.Mini.Activated:Connect(function() -- Line: 828  -  Edit
-  02:26:48.292  L1380 [:Connect(function]:     u20.TabUlts.Activated:Connect(function() -- Line: 831  -  Edit
-  02:26:48.292  L1380 [:Connect(]:     u20.TabUlts.Activated:Connect(function() -- Line: 831  -  Edit
-  02:26:48.292  L1393 [:Connect(function]:     u20.TabArts.Activated:Connect(function() -- Line: 834  -  Edit
-  02:26:48.292  L1393 [:Connect(]:     u20.TabArts.Activated:Connect(function() -- Line: 834  -  Edit
-  02:26:48.292  L1406 [:Connect(function]:     u20.Filter.Activated:Connect(function() -- Line: 837  -  Edit
-  02:26:48.292  L1406 [:Connect(]:     u20.Filter.Activated:Connect(function() -- Line: 837  -  Edit
-  02:26:48.292  L1420 [:Connect(function]:     u20.Look.Activated:Connect(function() -- Line: 840  -  Edit
-  02:26:48.292  L1420 [:Connect(]:     u20.Look.Activated:Connect(function() -- Line: 840  -  Edit
-  02:26:48.292  L1455 [:Connect(function]:     u20.GridButton.Activated:Connect(function() -- Line: 843  -  Edit
-  02:26:48.292  L1455 [:Connect(]:     u20.GridButton.Activated:Connect(function() -- Line: 843  -  Edit
-  02:26:48.292  L1471 [:Connect(function]:     Buttons.Prev.Activated:Connect(function() -- Line: 846  -  Edit
-  02:26:48.292  L1471 [:Connect(]:     Buttons.Prev.Activated:Connect(function() -- Line: 846  -  Edit
-  02:26:48.292  L1505 [:Connect(]:     Buttons.Replay.Activated:Connect(Play);  -  Edit
-  02:26:48.292  L1506 [:Connect(function]:     Buttons.Next.Activated:Connect(function() -- Line: 850  -  Edit
-  02:26:48.292  L1506 [:Connect(]:     Buttons.Next.Activated:Connect(function() -- Line: 850  -  Edit
-  02:26:48.292  L1540 [:Connect(function]:     Buttons.Ok.Activated:Connect(function() -- Line: 853  -  Edit
-  02:26:48.292  L1540 [:Connect(]:     Buttons.Ok.Activated:Connect(function() -- Line: 853  -  Edit
-  02:26:48.292  L1584 [:Connect(]:     Buttons.Bad.Activated:Connect(AskReason);  -  Edit
-  02:26:48.292  L1585 [:Connect(function]:     u20.Reason.FocusLost:Connect(function(p166) -- Line: 857  -  Edit
-  02:26:48.292  L1585 [:Connect(]:     u20.Reason.FocusLost:Connect(function(p166) -- Line: 857  -  Edit
-  02:26:48.292  L1599 [:Connect(]:     u20.Search:GetPropertyChangedSignal("Text"):Connect(FillResults);  -  Edit
-  02:26:48.292  L1600 [:Connect(function]:     u20.Search.FocusLost:Connect(function(p167) -- Line: 868  -  Edit
-  02:26:48.292  L1600 [:Connect(]:     u20.Search.FocusLost:Connect(function(p167) -- Line: 868  -  Edit
-  02:26:48.292  L1739 [:Connect(function]: u20.Gui:GetAttributeChangedSignal("Cmd"):Connect(function() -- Line: 887  -  Edit
-  02:26:48.292  L1739 [:Connect(]: u20.Gui:GetAttributeChangedSignal("Cmd"):Connect(function() -- Line: 887  -  Edit
-  02:26:48.293  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.ZoneControllers  -  Edit
-  02:26:48.293  CLASS: LocalScript  -  Edit
-  02:26:48.293  L162 [:Connect(function]:             u4[u14].Connection = RunService.RenderStepped:Connect(function(p21) -- Line: 144  -  Edit
-  02:26:48.293  L162 [:Connect(]:             u4[u14].Connection = RunService.RenderStepped:Connect(function(p21) -- Line: 144  -  Edit
-  02:26:48.293  L200 [:Connect(function]:             u23 = RunService.RenderStepped:Connect(function() -- Line: 167  -  Edit
-  02:26:48.293  L200 [:Connect(]:             u23 = RunService.RenderStepped:Connect(function() -- Line: 167  -  Edit
-  02:26:48.293  L240 [:Connect(function]:                 u24 = Color3Value.Changed:Connect(function(p25) -- Line: 199  -  Edit
-  02:26:48.293  L240 [:Connect(]:                 u24 = Color3Value.Changed:Connect(function(p25) -- Line: 199  -  Edit
-  02:26:48.293  L296 [:Connect(function]:             u28 = RunService.RenderStepped:Connect(function() -- Line: 233  -  Edit
-  02:26:48.293  L296 [:Connect(]:             u28 = RunService.RenderStepped:Connect(function() -- Line: 233  -  Edit
-  02:26:48.293  L527 [:Connect(]:                 u3[p44] = p44.Triggered:Connect(Open);  -  Edit
-  02:26:48.293  L554 [:Connect(function]: ProximityPromptService.PromptShown:Connect(function(p52, p53) -- Line: 428  -  Edit
-  02:26:48.293  L554 [:Connect(]: ProximityPromptService.PromptShown:Connect(function(p52, p53) -- Line: 428  -  Edit
-  02:26:48.293  L586 [:Connect(function]: ProximityPromptService.PromptHidden:Connect(function(p56) -- Line: 434  -  Edit
-  02:26:48.293  L586 [:Connect(]: ProximityPromptService.PromptHidden:Connect(function(p56) -- Line: 434  -  Edit
-  02:26:48.293  L594 [:Connect(function]: ZoneEvent.Event:Connect(function(p58) -- Line: 439  -  Edit
-  02:26:48.293  L594 [:Connect(]: ZoneEvent.Event:Connect(function(p58) -- Line: 439  -  Edit
-  02:26:48.293  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.CustomPrompt  -  Edit
-  02:26:48.293  CLASS: LocalScript  -  Edit
-  02:26:48.293  L313 [:Connect(function]:         table.insert(u21, u11.PromptButtonHoldBegan:Connect(function() -- Line: 267  -  Edit
-  02:26:48.293  L313 [:Connect(]:         table.insert(u21, u11.PromptButtonHoldBegan:Connect(function() -- Line: 267  -  Edit
-  02:26:48.293  L324 [:Connect(function]:                 u23 = RunService.RenderStepped:Connect(function() -- Line: 273  -  Edit
-  02:26:48.293  L324 [:Connect(]:                 u23 = RunService.RenderStepped:Connect(function() -- Line: 273  -  Edit
-  02:26:48.293  L339 [:Connect(function]:         table.insert(u21, u11.PromptButtonHoldEnded:Connect(function() -- Line: 281  -  Edit
-  02:26:48.293  L339 [:Connect(]:         table.insert(u21, u11.PromptButtonHoldEnded:Connect(function() -- Line: 281  -  Edit
-  02:26:48.293  L360 [:Connect(function]:     table.insert(u21, u11.Triggered:Connect(function() -- Line: 290  -  Edit
-  02:26:48.293  L360 [:Connect(]:     table.insert(u21, u11.Triggered:Connect(function() -- Line: 290  -  Edit
-  02:26:48.293  L391 [:Connect(function]:     table.insert(u21, u11.TriggerEnded:Connect(function() -- Line: 304  -  Edit
-  02:26:48.293  L391 [:Connect(]:     table.insert(u21, u11.TriggerEnded:Connect(function() -- Line: 304  -  Edit
-  02:26:48.293  L404 [:Connect(function]:         table.insert(u21, Button.InputBegan:Connect(function(p37) -- Line: 314  -  Edit
-  02:26:48.293  L404 [:Connect(]:         table.insert(u21, Button.InputBegan:Connect(function(p37) -- Line: 314  -  Edit
-  02:26:48.293  L411 [:Connect(function]:         table.insert(u21, Button.InputEnded:Connect(function(p38) -- Line: 321  -  Edit
-  02:26:48.293  L411 [:Connect(]:         table.insert(u21, Button.InputEnded:Connect(function(p38) -- Line: 321  -  Edit
-  02:26:48.293  L424 [:Connect(]:     table.insert(u21, u11.Changed:Connect(Refresh));  -  Edit
-  02:26:48.293  L426 [:Connect(]:     table.insert(u21, PropertyChangedSignal:Connect(Resize));  -  Edit
-  02:26:48.293  L428 [:Connect(]:     table.insert(u21, PropertyChangedSignal2:Connect(Resize));  -  Edit
-  02:26:48.294  L477 [:Connect(function]: ProximityPromptService.PromptShown:Connect(function(p42, p43) -- Line: 360  -  Edit
-  02:26:48.294  L477 [:Connect(]: ProximityPromptService.PromptShown:Connect(function(p42, p43) -- Line: 360  -  Edit
-  02:26:48.294  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.WeaponHandler  -  Edit
-  02:26:48.294  CLASS: LocalScript  -  Edit
-  02:26:48.294  L71 [:Connect(]: UserInputService.InputBegan:Connect(WeaponsModule.Click);  -  Edit
-  02:26:48.294  L72 [:Connect(]: v1:Connect(EventHandler);  -  Edit
-  02:26:48.294  L73 [:Connect(]: Players.PlayerAdded:Connect(PlayerJoined);  -  Edit
-  02:26:48.294  L74 [:Connect(]: Players.PlayerRemoving:Connect(WeaponsModule.ClearCache);  -  Edit
-  02:26:48.294  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.DayCycle  -  Edit
-  02:26:48.294  CLASS: LocalScript  -  Edit
-  02:26:48.294  L145 [:Connect(function]: workspace:GetAttributeChangedSignal("DayTime"):Connect(function() -- Line: 200  -  Edit
-  02:26:48.294  L145 [:Connect(]: workspace:GetAttributeChangedSignal("DayTime"):Connect(function() -- Line: 200  -  Edit
-  02:26:48.294  L149 [:Connect(function]: workspace:GetAttributeChangedSignal("HalloweenNight"):Connect(function() -- Line: 204  -  Edit
-  02:26:48.294  L149 [:Connect(]: workspace:GetAttributeChangedSignal("HalloweenNight"):Connect(function() -- Line: 204  -  Edit
-  02:26:48.294  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.DungeonHandler  -  Edit
-  02:26:48.294  CLASS: LocalScript  -  Edit
-  02:26:48.294  L151 [:Connect(function]:     u19:GetMarkerReachedSignal("IdleStart"):Connect(function() -- Line: 94  -  Edit
-  02:26:48.294  L151 [:Connect(]:     u19:GetMarkerReachedSignal("IdleStart"):Connect(function() -- Line: 94  -  Edit
-  02:26:48.294  L188 [:Connect(function]: v1:Connect(function(p22) -- Line: 122  -  Edit
-  02:26:48.294  L188 [:Connect(]: v1:Connect(function(p22) -- Line: 122  -  Edit
-  02:26:48.294  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.DeviceHandler  -  Edit
-  02:26:48.294  CLASS: LocalScript  -  Edit
-  02:26:48.294  L17 [ReferenceBridge("GENERAL_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.294  L18 [ReferenceBridge("PET_EVENT")]: local u2 = BridgeNet2.ReferenceBridge("PET_EVENT");  -  Edit
-  02:26:48.294  L357 [:Connect(function]: WepetEvent.Event:Connect(function(p36) -- Line: 402  -  Edit
-  02:26:48.294  L357 [:Connect(]: WepetEvent.Event:Connect(function(p36) -- Line: 402  -  Edit
-  02:26:48.294  L383 [:Connect(]: LocalPlayer:GetAttributeChangedSignal("Mounted"):Connect(Mounted);  -  Edit
-  02:26:48.295  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.Interactions  -  Edit
-  02:26:48.295  CLASS: LocalScript  -  Edit
-  02:26:48.295  L35 [:Connect(function]:     u3 = u1.ChildAdded:Connect(function(p4) -- Line: 28  -  Edit
-  02:26:48.295  L35 [:Connect(]:     u3 = u1.ChildAdded:Connect(function(p4) -- Line: 28  -  Edit
-  02:26:48.295  L53 [:Connect(]:     p6.ChildAdded:Connect(InteractionAdded);  -  Edit
-  02:26:48.295  L67 [:Connect(]: __Interactions.ChildAdded:Connect(HookGroup);  -  Edit
-  02:26:48.295  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.FreeCC  -  Edit
-  02:26:48.295  CLASS: LocalScript  -  Edit
-  02:26:48.295  L19 [:Connect(]: LocalPlayer:GetAttributeChangedSignal("GroupRank"):Connect(Check);  -  Edit
-  02:26:48.295  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.ManorClient  -  Edit
-  02:26:48.295  CLASS: LocalScript  -  Edit
-  02:26:48.295  L311 [:Connect(function]:     u18 = RunService.RenderStepped:Connect(function(p35) -- Line: 226  -  Edit
-  02:26:48.295  L311 [:Connect(]:     u18 = RunService.RenderStepped:Connect(function(p35) -- Line: 226  -  Edit
-  02:26:48.295  L1048 [:Connect(function]: v1:Connect(function(p86) -- Line: 529  -  Edit
-  02:26:48.295  L1048 [:Connect(]: v1:Connect(function(p86) -- Line: 529  -  Edit
-  02:26:48.295  L1064 [:Connect(function]: ProximityPromptService.PromptShown:Connect(function(u87) -- Line: 539  -  Edit
-  02:26:48.296  L1064 [:Connect(]: ProximityPromptService.PromptShown:Connect(function(u87) -- Line: 539  -  Edit
-  02:26:48.296  L1077 [:Connect(]: UserInputService.JumpRequest:Connect(LeaveByJump);  -  Edit
-  02:26:48.296  L1078 [:Connect(]: ReplicatedStorage:GetAttributeChangedSignal("ManorDark"):Connect(DarkChanged);  -  Edit
-  02:26:48.296  L1079 [:Connect(function]: ReplicatedStorage:GetAttributeChangedSignal("RaidDark"):Connect(function() -- Line: 551  -  Edit
-  02:26:48.296  L1079 [:Connect(]: ReplicatedStorage:GetAttributeChangedSignal("RaidDark"):Connect(function() -- Line: 551  -  Edit
-  02:26:48.296  L1104 [:Connect(]: LocalPlayer:GetAttributeChangedSignal("ManorHidden"):Connect(HiddenChanged);  -  Edit
-  02:26:48.296  L1105 [:Connect(function]: LocalPlayer.CharacterAdded:Connect(function() -- Line: 557  -  Edit
-  02:26:48.296  L1105 [:Connect(]: LocalPlayer.CharacterAdded:Connect(function() -- Line: 557  -  Edit
-  02:26:48.296  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.Elevator  -  Edit
-  02:26:48.296  CLASS: LocalScript  -  Edit
-  02:26:48.296  L13 [:Connect(function]: ProximityPromptService.PromptShown:Connect(function(p1, p2) -- Line: 16  -  Edit
-  02:26:48.296  L13 [:Connect(]: ProximityPromptService.PromptShown:Connect(function(p1, p2) -- Line: 16  -  Edit
-  02:26:48.296  L50 [:Connect(function]: ProximityPromptService.PromptHidden:Connect(function(p3, p4) -- Line: 56  -  Edit
-  02:26:48.296  L50 [:Connect(]: ProximityPromptService.PromptHidden:Connect(function(p3, p4) -- Line: 56  -  Edit
-  02:26:48.296  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.CutsceneHandler  -  Edit
-  02:26:48.296  CLASS: LocalScript  -  Edit
-  02:26:48.296  L17 [ReferenceBridge("GENERAL_EVENT")]: local u2 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.296  L79 [:Connect(function]:     TextButton.Activated:Connect(function() -- Line: 81, Name: Skip  -  Edit
-  02:26:48.296  L79 [:Connect(]:     TextButton.Activated:Connect(function() -- Line: 81, Name: Skip  -  Edit
-  02:26:48.296  L126 [:Connect(function]: v1:Connect(function(u9) -- Line: 103, Name: CutsceneEvent  -  Edit
-  02:26:48.296  L126 [:Connect(]: v1:Connect(function(u9) -- Line: 103, Name: CutsceneEvent  -  Edit
-  02:26:48.296  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.GuildTP  -  Edit
-  02:26:48.296  CLASS: LocalScript  -  Edit
-  02:26:48.296  L12 [ReferenceBridge("GENERAL_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.296  L13 [ReferenceBridge("PET_EVENT")]: local u2 = BridgeNet2.ReferenceBridge("PET_EVENT");  -  Edit
-  02:26:48.296  L118 [:Connect(function]:     child.Touched:Connect(function(p8) -- Line: 114  -  Edit
-  02:26:48.296  L118 [:Connect(]:     child.Touched:Connect(function(p8) -- Line: 114  -  Edit
-  02:26:48.296  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.StrokeFix  -  Edit
-  02:26:48.296  CLASS: LocalScript  -  Edit
-  02:26:48.296  L138 [:Connect(]:     Parent:GetPropertyChangedSignal("TextFits"):Connect(Update);  -  Edit
-  02:26:48.296  L139 [:Connect(function]:     Parent:GetPropertyChangedSignal("TextBounds"):Connect(function() -- Line: 118  -  Edit
-  02:26:48.296  L139 [:Connect(]:     Parent:GetPropertyChangedSignal("TextBounds"):Connect(function() -- Line: 118  -  Edit
-  02:26:48.296  L145 [:Connect(]:     Parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(Resized);  -  Edit
-  02:26:48.296  L146 [:Connect(]:     Parent:GetPropertyChangedSignal("TextSize"):Connect(Resized);  -  Edit
-  02:26:48.297  L155 [:Connect(]:     Parent.ChildAdded:Connect(ContentChanged);  -  Edit
-  02:26:48.297  L156 [:Connect(]:     Parent.ChildRemoved:Connect(ContentChanged);  -  Edit
-  02:26:48.297  L229 [:Connect(]:     CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(UpdateAll);  -  Edit
-  02:26:48.297  L232 [:Connect(function]: PlayerGui.DescendantAdded:Connect(function(p23) -- Line: 174  -  Edit
-  02:26:48.297  L232 [:Connect(]: PlayerGui.DescendantAdded:Connect(function(p23) -- Line: 174  -  Edit
-  02:26:48.297  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.ClientEvents  -  Edit
-  02:26:48.297  CLASS: LocalScript  -  Edit
-  02:26:48.297  L8 [ReferenceBridge("GENERAL_EVENT")]: require(ReplicatedStorage.BridgeNet2).ReferenceBridge("GENERAL_EVENT"):Connect(function(p1) -- Line: 22, Name: GeneralEvents  -  Edit
-  02:26:48.297  L8 [:Connect(function]: require(ReplicatedStorage.BridgeNet2).ReferenceBridge("GENERAL_EVENT"):Connect(function(p1) -- Line: 22, Name: GeneralEvents  -  Edit
-  02:26:48.297  L8 [:Connect(]: require(ReplicatedStorage.BridgeNet2).ReferenceBridge("GENERAL_EVENT"):Connect(function(p1) -- Line: 22, Name: GeneralEvents  -  Edit
-  02:26:48.297  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.TeamKeys  -  Edit
-  02:26:48.297  CLASS: LocalScript  -  Edit
-  02:26:48.297  L14 [ReferenceBridge("GENERAL_EVENT")]: local u2 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.297  L33 [:Connect(function]: v1:Connect(function(u4) -- Line: 31  -  Edit
-  02:26:48.297  L33 [:Connect(]: v1:Connect(function(u4) -- Line: 31  -  Edit
-  02:26:48.297  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.InfiniteLabyrinthHandler  -  Edit
-  02:26:48.297  CLASS: LocalScript  -  Edit
-  02:26:48.297  L45 [:Connect(]: ReplicatedStorage:GetAttributeChangedSignal("LabyrinthTheme"):Connect(ApplyTheme);  -  Edit
-  02:26:48.297  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.MountController  -  Edit
-  02:26:48.297  CLASS: LocalScript  -  Edit
-  02:26:48.297  L57 [:Connect(function]:     u3 = Humanoid:GetPropertyChangedSignal("SeatPart"):Connect(function() -- Line: 56  -  Edit
-  02:26:48.297  L57 [:Connect(]:     u3 = Humanoid:GetPropertyChangedSignal("SeatPart"):Connect(function() -- Line: 56  -  Edit
-  02:26:48.297  L67 [:Connect(function]: MountEvent.Event:Connect(function(p6, p7) -- Line: 64  -  Edit
-  02:26:48.297  L67 [:Connect(]: MountEvent.Event:Connect(function(p6, p7) -- Line: 64  -  Edit
-  02:26:48.297  L75 [:Connect(]: LocalPlayer.CharacterAdded:Connect(OnCharacter);  -  Edit
-  02:26:48.297  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.WeaponArtHandler  -  Edit
-  02:26:48.297  CLASS: LocalScript  -  Edit
-  02:26:48.297  L97 [:Connect(function]: v1:Connect(function(p12) -- Line: 72  -  Edit
-  02:26:48.297  L97 [:Connect(]: v1:Connect(function(p12) -- Line: 72  -  Edit
-  02:26:48.298  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.AnalyticsHandler  -  Edit
-  02:26:48.298  CLASS: LocalScript  -  Edit
-  02:26:48.298  L53 [:Connect(function]:     local v4 = RunService.RenderStepped:Connect(function() -- Line: 65  -  Edit
-  02:26:48.298  L53 [:Connect(]:     local v4 = RunService.RenderStepped:Connect(function() -- Line: 65  -  Edit
-  02:26:48.298  L94 [:Connect(function]:     u7 = GuiFunctions.Changed:Connect(function(p8, p9) -- Line: 95  -  Edit
-  02:26:48.298  L94 [:Connect(]:     u7 = GuiFunctions.Changed:Connect(function(p8, p9) -- Line: 95  -  Edit
-  02:26:48.298  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.TeleportHandler  -  Edit
-  02:26:48.298  CLASS: LocalScript  -  Edit
-  02:26:48.298  L34 [:Connect(function]: require(ReplicatedStorage.BridgeNet2).ReferenceBridge("TELEPORT_EVENT"):Connect(function(p4) -- Line: 50  -  Edit
-  02:26:48.298  L34 [:Connect(]: require(ReplicatedStorage.BridgeNet2).ReferenceBridge("TELEPORT_EVENT"):Connect(function(p4) -- Line: 50  -  Edit
-  02:26:48.298  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.AfkRejoin  -  Edit
-  02:26:48.298  CLASS: LocalScript  -  Edit
-  02:26:48.298  L9 [ReferenceBridge("GENERAL_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.298  L19 [:Connect(]: UserInputService.InputBegan:Connect(Touched);  -  Edit
-  02:26:48.298  L20 [:Connect(]: UserInputService.InputChanged:Connect(Touched);  -  Edit
-  02:26:48.298  L21 [:Connect(function]: LocalPlayer.Idled:Connect(function(p3) -- Line: 35  -  Edit
-  02:26:48.298  L21 [:Connect(]: LocalPlayer.Idled:Connect(function(p3) -- Line: 35  -  Edit
-  02:26:48.298  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI  -  Edit
-  02:26:48.298  CLASS: LocalScript  -  Edit
-  02:26:48.298  L37 [:Connect(function]:     LocalPlayer.CharacterAdded:Connect(function() -- Line: 98  -  Edit
-  02:26:48.298  L37 [:Connect(]:     LocalPlayer.CharacterAdded:Connect(function() -- Line: 98  -  Edit
-  02:26:48.298  L41 [:Connect(function]:     PlayerGui:GetPropertyChangedSignal("ScreenOrientation"):Connect(function() -- Line: 101  -  Edit
-  02:26:48.298  L41 [:Connect(]:     PlayerGui:GetPropertyChangedSignal("ScreenOrientation"):Connect(function() -- Line: 101  -  Edit
-  02:26:48.298  L645 [:Connect(function]:     ReplicatedStorage:GetAttributeChangedSignal("Dungeon"):Connect(function() -- Line: 534  -  Edit
-  02:26:48.298  L645 [:Connect(]:     ReplicatedStorage:GetAttributeChangedSignal("Dungeon"):Connect(function() -- Line: 534  -  Edit
-  02:26:48.300  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Common  -  Edit
-  02:26:48.300  CLASS: ModuleScript  -  Edit
-  02:26:48.300  L30 [ReferenceBridge("GENERAL_EVENT")]:     GENERAL_EVENT = BridgeNet2.ReferenceBridge("GENERAL_EVENT"),  -  Edit
-  02:26:48.300  L31 [ReferenceBridge("PET_EVENT")]:     PET_EVENT = BridgeNet2.ReferenceBridge("PET_EVENT"),  -  Edit
-  02:26:48.300  L804 [:Connect(]:     Localize.TranslatorChanged:Connect(Apply);  -  Edit
-  02:26:48.300  L808 [:Connect(]:             child:GetPropertyChangedSignal("Visible"):Connect(Apply);  -  Edit
-  02:26:48.300  L812 [:Connect(]:     u86:GetPropertyChangedSignal("Visible"):Connect(Apply);  -  Edit
-  02:26:48.300  L813 [:Connect(]:     u86:GetPropertyChangedSignal("Position"):Connect(Apply);  -  Edit
-  02:26:48.300  L814 [:Connect(]:     u86:GetPropertyChangedSignal("AbsoluteSize"):Connect(Apply);  -  Edit
-  02:26:48.300  L3000 [:Connect(function]:     p423:GetPropertyChangedSignal("CanvasPosition"):Connect(function() -- Line: 2208  -  Edit
-  02:26:48.300  L3000 [:Connect(]:     p423:GetPropertyChangedSignal("CanvasPosition"):Connect(function() -- Line: 2208  -  Edit
-  02:26:48.300  L3004 [:Connect(function]:     p423:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 2213  -  Edit
-  02:26:48.300  L3004 [:Connect(]:     p423:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 2213  -  Edit
-  02:26:48.301  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Windows  -  Edit
-  02:26:48.301  CLASS: ModuleScript  -  Edit
-  02:26:48.301  L269 [:Connect(function]:     Gui:GetAttributeChangedSignal("UIC_CurrentScale"):Connect(function() -- Line: 317  -  Edit
-  02:26:48.301  L269 [:Connect(]:     Gui:GetAttributeChangedSignal("UIC_CurrentScale"):Connect(function() -- Line: 317  -  Edit
-  02:26:48.301  L273 [:Connect(function]:     Gui:GetAttributeChangedSignal("NUI_ClassicExtraX"):Connect(function() -- Line: 320  -  Edit
-  02:26:48.301  L273 [:Connect(]:     Gui:GetAttributeChangedSignal("NUI_ClassicExtraX"):Connect(function() -- Line: 320  -  Edit
-  02:26:48.301  L277 [:Connect(function]:     Root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 323  -  Edit
-  02:26:48.301  L277 [:Connect(]:     Root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 323  -  Edit
-  02:26:48.301  L336 [:Connect(function]:     v61.Completed:Connect(function(p62) -- Line: 354  -  Edit
-  02:26:48.301  L336 [:Connect(]:     v61.Completed:Connect(function(p62) -- Line: 354  -  Edit
-  02:26:48.301  L415 [:Connect(function]:         u69.Closed:Connect(function() -- Line: 410  -  Edit
-  02:26:48.301  L415 [:Connect(]:         u69.Closed:Connect(function() -- Line: 410  -  Edit
-  02:26:48.301  L438 [:Connect(function]:     u69.Closed:Connect(function() -- Line: 424  -  Edit
-  02:26:48.301  L438 [:Connect(]:     u69.Closed:Connect(function() -- Line: 424  -  Edit
-  02:26:48.302  L449 [:Connect(function]:         u70.Dim.Activated:Connect(function(p77) -- Line: 434  -  Edit
-  02:26:48.302  L449 [:Connect(]:         u70.Dim.Activated:Connect(function(p77) -- Line: 434  -  Edit
-  02:26:48.302  L473 [:Connect(function]:     u69.Closed:Connect(function() -- Line: 440  -  Edit
-  02:26:48.302  L473 [:Connect(]:     u69.Closed:Connect(function() -- Line: 440  -  Edit
-  02:26:48.302  L1204 [:Connect(function]:             v170.Activated:Connect(function() -- Line: 891  -  Edit
-  02:26:48.302  L1204 [:Connect(]:             v170.Activated:Connect(function() -- Line: 891  -  Edit
-  02:26:48.304  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Hud  -  Edit
-  02:26:48.304  CLASS: ModuleScript  -  Edit
-  02:26:48.304  L287 [:Connect(function]:             v35.Completed:Connect(function(p36) -- Line: 251  -  Edit
-  02:26:48.304  L287 [:Connect(]:             v35.Completed:Connect(function(p36) -- Line: 251  -  Edit
-  02:26:48.304  L327 [:Connect(function]:         v37.Completed:Connect(function(p38) -- Line: 251  -  Edit
-  02:26:48.304  L327 [:Connect(]:         v37.Completed:Connect(function(p38) -- Line: 251  -  Edit
-  02:26:48.304  L399 [:Connect(function]:             v45.Completed:Connect(function(p46) -- Line: 251  -  Edit
-  02:26:48.304  L399 [:Connect(]:             v45.Completed:Connect(function(p46) -- Line: 251  -  Edit
-  02:26:48.304  L1016 [:Connect(function]:     RunService.RenderStepped:Connect(function(p149) -- Line: 742  -  Edit
-  02:26:48.304  L1016 [:Connect(]:     RunService.RenderStepped:Connect(function(p149) -- Line: 742  -  Edit
-  02:26:48.304  L1350 [:Connect(function]:         v190.Completed:Connect(function(p191) -- Line: 251  -  Edit
-  02:26:48.304  L1350 [:Connect(]:         v190.Completed:Connect(function(p191) -- Line: 251  -  Edit
-  02:26:48.304  L1577 [:Connect(function]:                 u212.Activated:Connect(function() -- Line: 1088  -  Edit
-  02:26:48.304  L1577 [:Connect(]:                 u212.Activated:Connect(function() -- Line: 1088  -  Edit
-  02:26:48.305  L1593 [:Connect(function]:                         v214.Completed:Connect(function(p215) -- Line: 251  -  Edit
-  02:26:48.305  L1593 [:Connect(]:                         v214.Completed:Connect(function(p215) -- Line: 251  -  Edit
-  02:26:48.305  L1605 [:Connect(function]:                 u212.Activated:Connect(function() -- Line: 1093  -  Edit
-  02:26:48.305  L1605 [:Connect(]:                 u212.Activated:Connect(function() -- Line: 1093  -  Edit
-  02:26:48.305  L1621 [:Connect(function]:                         v216.Completed:Connect(function(p217) -- Line: 251  -  Edit
-  02:26:48.305  L1621 [:Connect(]:                         v216.Completed:Connect(function(p217) -- Line: 251  -  Edit
-  02:26:48.305  L1633 [:Connect(function]:                 u212.Activated:Connect(function() -- Line: 1098  -  Edit
-  02:26:48.305  L1633 [:Connect(]:                 u212.Activated:Connect(function() -- Line: 1098  -  Edit
-  02:26:48.305  L1649 [:Connect(function]:                         v218.Completed:Connect(function(p219) -- Line: 251  -  Edit
-  02:26:48.305  L1649 [:Connect(]:                         v218.Completed:Connect(function(p219) -- Line: 251  -  Edit
-  02:26:48.305  L1667 [:Connect(function]:                 u212.Activated:Connect(function() -- Line: 1107  -  Edit
-  02:26:48.305  L1667 [:Connect(]:                 u212.Activated:Connect(function() -- Line: 1107  -  Edit
-  02:26:48.305  L1804 [:Connect(function]:     p232.Activated:Connect(function() -- Line: 1189  -  Edit
-  02:26:48.305  L1804 [:Connect(]:     p232.Activated:Connect(function() -- Line: 1189  -  Edit
-  02:26:48.305  L1820 [:Connect(function]:             v233.Completed:Connect(function(p234) -- Line: 251  -  Edit
-  02:26:48.305  L1820 [:Connect(]:             v233.Completed:Connect(function(p234) -- Line: 251  -  Edit
-  02:26:48.305  L2001 [:Connect(function]:                 v261.Completed:Connect(function(p262) -- Line: 251  -  Edit
-  02:26:48.305  L2001 [:Connect(]:                 v261.Completed:Connect(function(p262) -- Line: 251  -  Edit
-  02:26:48.305  L2054 [:Connect(function]:         u20.menu.Activated:Connect(function() -- Line: 1327  -  Edit
-  02:26:48.305  L2054 [:Connect(]:         u20.menu.Activated:Connect(function() -- Line: 1327  -  Edit
-  02:26:48.305  L2060 [:Connect(function]:     u17.BuffAll.Activated:Connect(function() -- Line: 1331  -  Edit
-  02:26:48.305  L2060 [:Connect(]:     u17.BuffAll.Activated:Connect(function() -- Line: 1331  -  Edit
-  02:26:48.305  L2089 [:Connect(]:     u17.Shield.Activated:Connect(ClosePanels);  -  Edit
-  02:26:48.305  L2090 [:Connect(function]:     GUI_FUNCTIONS.Changed:Connect(function(p266, p267, p268) -- Line: 1359  -  Edit
-  02:26:48.305  L2090 [:Connect(]:     GUI_FUNCTIONS.Changed:Connect(function(p266, p267, p268) -- Line: 1359  -  Edit
-  02:26:48.305  L2326 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("VipServerOwner"):Connect(RefreshExtras);  -  Edit
-  02:26:48.305  L2327 [:Connect(]:     REPLICATED_STORAGE:GetAttributeChangedSignal("Dungeon"):Connect(RefreshExtras);  -  Edit
-  02:26:48.305  L3036 [:Connect(function]:             v373.Activated:Connect(function() -- Line: 1778  -  Edit
-  02:26:48.305  L3036 [:Connect(]:             v373.Activated:Connect(function() -- Line: 1778  -  Edit
-  02:26:48.305  L3065 [:Connect(function]:     GUI_FUNCTIONS.Changed:Connect(function(p379, p380, p381) -- Line: 1802  -  Edit
-  02:26:48.305  L3065 [:Connect(]:     GUI_FUNCTIONS.Changed:Connect(function(p379, p380, p381) -- Line: 1802  -  Edit
-  02:26:48.305  L3101 [:Connect(function]:     LOCAL_PLAYER:GetAttributeChangedSignal("PetsArise"):Connect(function() -- Line: 1819  -  Edit
-  02:26:48.305  L3101 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("PetsArise"):Connect(function() -- Line: 1819  -  Edit
-  02:26:48.305  L3174 [:Connect(function]:         v390.Activated:Connect(function() -- Line: 1836  -  Edit
-  02:26:48.305  L3174 [:Connect(]:         v390.Activated:Connect(function() -- Line: 1836  -  Edit
-  02:26:48.305  L3532 [:Connect(function]:     NUI_Click.Activated:Connect(function() -- Line: 2083  -  Edit
-  02:26:48.305  L3532 [:Connect(]:     NUI_Click.Activated:Connect(function() -- Line: 2083  -  Edit
-  02:26:48.305  L3554 [:Connect(function]:         lb_q_fold.Activated:Connect(function() -- Line: 2097  -  Edit
-  02:26:48.305  L3554 [:Connect(]:         lb_q_fold.Activated:Connect(function() -- Line: 2097  -  Edit
-  02:26:48.305  L3561 [:Connect(function]:         u17.QuestTab.Activated:Connect(function() -- Line: 2102  -  Edit
-  02:26:48.305  L3561 [:Connect(]:         u17.QuestTab.Activated:Connect(function() -- Line: 2102  -  Edit
-  02:26:48.305  L3567 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("NUI_QuestFolded"):Connect(ApplyQuestFold);  -  Edit
-  02:26:48.305  L3735 [:Connect(function]:     u454.InputBegan:Connect(function(p456) -- Line: 2210  -  Edit
-  02:26:48.305  L3735 [:Connect(]:     u454.InputBegan:Connect(function(p456) -- Line: 2210  -  Edit
-  02:26:48.305  L3743 [:Connect(function]:         u454.Activated:Connect(function(p457) -- Line: 2216  -  Edit
-  02:26:48.305  L3743 [:Connect(]:         u454.Activated:Connect(function(p457) -- Line: 2216  -  Edit
-  02:26:48.306  L3752 [:Connect(function]:         u454.InputEnded:Connect(function(p458) -- Line: 2223  -  Edit
-  02:26:48.306  L3752 [:Connect(]:         u454.InputEnded:Connect(function(p458) -- Line: 2223  -  Edit
-  02:26:48.306  L4340 [:Connect(function]:             p569:GetAttributeChangedSignal(i):Connect(function() -- Line: 2518  -  Edit
-  02:26:48.306  L4340 [:Connect(]:             p569:GetAttributeChangedSignal(i):Connect(function() -- Line: 2518  -  Edit
-  02:26:48.306  L4351 [:Connect(]:     LOCAL_PLAYER.CharacterAdded:Connect(WatchTalents);  -  Edit
-  02:26:48.306  L4657 [:Connect(function]:     RunService.Heartbeat:Connect(function(p615) -- Line: 2761  -  Edit
-  02:26:48.306  L4657 [:Connect(]:     RunService.Heartbeat:Connect(function(p615) -- Line: 2761  -  Edit
-  02:26:48.306  L4845 [:Connect(function]:     u17.Split.Activated:Connect(function() -- Line: 2864  -  Edit
-  02:26:48.306  L4845 [:Connect(]:     u17.Split.Activated:Connect(function() -- Line: 2864  -  Edit
-  02:26:48.306  L4849 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("SArmy"):Connect(RefreshSplit);  -  Edit
-  02:26:48.306  L5015 [:Connect(function]:         v660.Completed:Connect(function(p661) -- Line: 251  -  Edit
-  02:26:48.306  L5015 [:Connect(]:         v660.Completed:Connect(function(p661) -- Line: 251  -  Edit
-  02:26:48.306  L5225 [:Connect(function]:             v677.Completed:Connect(function(p678) -- Line: 251  -  Edit
-  02:26:48.306  L5225 [:Connect(]:             v677.Completed:Connect(function(p678) -- Line: 251  -  Edit
-  02:26:48.306  L5342 [:Connect(function]:     u680:GetAttributeChangedSignal("UIC_CurrentScale"):Connect(function() -- Line: 3176  -  Edit
-  02:26:48.306  L5342 [:Connect(]:     u680:GetAttributeChangedSignal("UIC_CurrentScale"):Connect(function() -- Line: 3176  -  Edit
-  02:26:48.306  L5419 [:Connect(]:     GUI_FUNCTIONS.Changed:Connect(OnHudChanged);  -  Edit
-  02:26:48.306  L5425 [:Connect(function]:     UserInputService.LastInputTypeChanged:Connect(function() -- Line: 3221  -  Edit
-  02:26:48.306  L5425 [:Connect(]:     UserInputService.LastInputTypeChanged:Connect(function() -- Line: 3221  -  Edit
-  02:26:48.306  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.ModelView  -  Edit
-  02:26:48.306  CLASS: ModuleScript  -  Edit
-  02:26:48.306  L17 [:Connect(function]: __Pets.ChildRemoved:Connect(function(p7) -- Line: 63  -  Edit
-  02:26:48.306  L17 [:Connect(]: __Pets.ChildRemoved:Connect(function(p7) -- Line: 63  -  Edit
-  02:26:48.306  L21 [:Connect(function]: __Weapons.ChildRemoved:Connect(function(p8) -- Line: 66  -  Edit
-  02:26:48.306  L21 [:Connect(]: __Weapons.ChildRemoved:Connect(function(p8) -- Line: 66  -  Edit
-  02:26:48.306  L28 [:Connect(function]:     p9.ChildRemoved:Connect(function(p10) -- Line: 70  -  Edit
-  02:26:48.306  L28 [:Connect(]:     p9.ChildRemoved:Connect(function(p10) -- Line: 70  -  Edit
-  02:26:48.306  L35 [:Connect(function]:     __Assets.__MountViews.ChildRemoved:Connect(function(p11) -- Line: 70  -  Edit
-  02:26:48.307  L35 [:Connect(]:     __Assets.__MountViews.ChildRemoved:Connect(function(p11) -- Line: 70  -  Edit
-  02:26:48.307  L41 [:Connect(function]:     u12 = __Assets.ChildAdded:Connect(function(p13) -- Line: 78  -  Edit
-  02:26:48.307  L41 [:Connect(]:     u12 = __Assets.ChildAdded:Connect(function(p13) -- Line: 78  -  Edit
-  02:26:48.307  L45 [:Connect(function]:             p13.ChildRemoved:Connect(function(p14) -- Line: 70  -  Edit
-  02:26:48.307  L45 [:Connect(]:             p13.ChildRemoved:Connect(function(p14) -- Line: 70  -  Edit
-  02:26:48.307  L368 [:Connect(]:     u53.Resize = u53.Viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(Apply);  -  Edit
-  02:26:48.307  L505 [:Connect(function]:     u84.Spin = RunService.RenderStepped:Connect(function() -- Line: 438  -  Edit
-  02:26:48.307  L505 [:Connect(]:     u84.Spin = RunService.RenderStepped:Connect(function() -- Line: 438  -  Edit
-  02:26:48.307  L596 [:Connect(function]:     u102.Spin = RunService.RenderStepped:Connect(function() -- Line: 500  -  Edit
-  02:26:48.307  L596 [:Connect(]:     u102.Spin = RunService.RenderStepped:Connect(function() -- Line: 500  -  Edit
-  02:26:48.307  L645 [:Connect(function]:     u125.Waiting = __Weapons.ChildAdded:Connect(function(u129) -- Line: 529  -  Edit
-  02:26:48.307  L645 [:Connect(]:     u125.Waiting = __Weapons.ChildAdded:Connect(function(u129) -- Line: 529  -  Edit
-  02:26:48.307  L943 [:Connect(function]:     u161.Waiting = __Pets.ChildAdded:Connect(function(u167) -- Line: 702  -  Edit
-  02:26:48.307  L943 [:Connect(]:     u161.Waiting = __Pets.ChildAdded:Connect(function(u167) -- Line: 702  -  Edit
-  02:26:48.308  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Kit  -  Edit
-  02:26:48.308  CLASS: ModuleScript  -  Edit
-  02:26:48.308  L106 [:Connect(function]:     u15:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() -- Line: 109  -  Edit
-  02:26:48.308  L106 [:Connect(]:     u15:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() -- Line: 109  -  Edit
-  02:26:48.308  L127 [:Connect(function]:     u15:GetPropertyChangedSignal("BackgroundTransparency"):Connect(function() -- Line: 123  -  Edit
-  02:26:48.308  L127 [:Connect(]:     u15:GetPropertyChangedSignal("BackgroundTransparency"):Connect(function() -- Line: 123  -  Edit
-  02:26:48.308  L148 [:Connect(function]:     u17:GetPropertyChangedSignal("Color"):Connect(function() -- Line: 134  -  Edit
-  02:26:48.308  L148 [:Connect(]:     u17:GetPropertyChangedSignal("Color"):Connect(function() -- Line: 134  -  Edit
-  02:26:48.308  L164 [:Connect(function]:     u17:GetPropertyChangedSignal("Transparency"):Connect(function() -- Line: 141  -  Edit
-  02:26:48.308  L164 [:Connect(]:     u17:GetPropertyChangedSignal("Transparency"):Connect(function() -- Line: 141  -  Edit
-  02:26:48.308  L176 [:Connect(function]:     u17:GetPropertyChangedSignal("Enabled"):Connect(function() -- Line: 144  -  Edit
-  02:26:48.308  L176 [:Connect(]:     u17:GetPropertyChangedSignal("Enabled"):Connect(function() -- Line: 144  -  Edit
-  02:26:48.308  L593 [:Connect(function]:             v.Activated:Connect(function() -- Line: 512  -  Edit
-  02:26:48.308  L593 [:Connect(]:             v.Activated:Connect(function() -- Line: 512  -  Edit
-  02:26:48.308  L650 [:Connect(function]:         u104.Activated:Connect(function() -- Line: 547  -  Edit
-  02:26:48.308  L650 [:Connect(]:         u104.Activated:Connect(function() -- Line: 547  -  Edit
-  02:26:48.308  L747 [:Connect(function]:         v120.Activated:Connect(function() -- Line: 621  -  Edit
-  02:26:48.308  L747 [:Connect(]:         v120.Activated:Connect(function() -- Line: 621  -  Edit
-  02:26:48.308  L983 [:Connect(function]:     v148.Activated:Connect(function() -- Line: 786  -  Edit
-  02:26:48.308  L983 [:Connect(]:     v148.Activated:Connect(function() -- Line: 786  -  Edit
-  02:26:48.308  L1002 [:Connect(function]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 789  -  Edit
-  02:26:48.308  L1002 [:Connect(]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 789  -  Edit
-  02:26:48.308  L1006 [:Connect(function]:     TextBox.FocusLost:Connect(function() -- Line: 792  -  Edit
-  02:26:48.308  L1006 [:Connect(]:     TextBox.FocusLost:Connect(function() -- Line: 792  -  Edit
-  02:26:48.308  L1107 [:Connect(function]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 862  -  Edit
-  02:26:48.308  L1107 [:Connect(]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 862  -  Edit
-  02:26:48.308  L1215 [:Connect(]:         u177:GetPropertyChangedSignal(v):Connect(Update);  -  Edit
-  02:26:48.308  L1218 [:Connect(function]:     u174:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 939  -  Edit
-  02:26:48.308  L1218 [:Connect(]:     u174:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 939  -  Edit
-  02:26:48.308  L1270 [:Connect(]:         u183:GetPropertyChangedSignal("Visible"):Connect(SyncShown);  -  Edit
-  02:26:48.308  L1313 [:Connect(]:     CollectionService:GetInstanceAddedSignal("NUI_SelectMark"):Connect(TrackMark);  -  Edit
-  02:26:48.308  L1314 [:Connect(function]:     CollectionService:GetInstanceRemovedSignal("NUI_SelectMark"):Connect(function(p190) -- Line: 995  -  Edit
-  02:26:48.308  L1314 [:Connect(]:     CollectionService:GetInstanceRemovedSignal("NUI_SelectMark"):Connect(function(p190) -- Line: 995  -  Edit
-  02:26:48.308  L1319 [:Connect(function]:     u170 = game:GetService("RunService").Heartbeat:Connect(function() -- Line: 1001  -  Edit
-  02:26:48.308  L1319 [:Connect(]:     u170 = game:GetService("RunService").Heartbeat:Connect(function() -- Line: 1001  -  Edit
-  02:26:48.308  L1509 [:Connect(function]:         v209.Activated:Connect(function() -- Line: 1160  -  Edit
-  02:26:48.308  L1509 [:Connect(]:         v209.Activated:Connect(function() -- Line: 1160  -  Edit
-  02:26:48.308  L1544 [:Connect(function]:     Button.Activated:Connect(function() -- Line: 1191  -  Edit
-  02:26:48.308  L1544 [:Connect(]:     Button.Activated:Connect(function() -- Line: 1191  -  Edit
-  02:26:48.308  L1548 [:Connect(function]:     game:GetService("UserInputService").InputBegan:Connect(function(p212) -- Line: 1194  -  Edit
-  02:26:48.308  L1548 [:Connect(]:     game:GetService("UserInputService").InputBegan:Connect(function(p212) -- Line: 1194  -  Edit
-  02:26:48.310  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Dungeon  -  Edit
-  02:26:48.310  CLASS: ModuleScript  -  Edit
-  02:26:48.310  L1727 [:Connect(function]:     u194:GetAttributeChangedSignal("OnFire"):Connect(function() -- Line: 1099  -  Edit
-  02:26:48.310  L1727 [:Connect(]:     u194:GetAttributeChangedSignal("OnFire"):Connect(function() -- Line: 1099  -  Edit
-  02:26:48.310  L2152 [:Connect(function]:         v223.Activated:Connect(function() -- Line: 1386  -  Edit
-  02:26:48.310  L2152 [:Connect(]:         v223.Activated:Connect(function() -- Line: 1386  -  Edit
-  02:26:48.310  L2281 [:Connect(function]:     WaveRunClient.SpeedShown:Connect(function(p236, p237) -- Line: 1483  -  Edit
-  02:26:48.310  L2281 [:Connect(]:     WaveRunClient.SpeedShown:Connect(function(p236, p237) -- Line: 1483  -  Edit
-  02:26:48.310  L2287 [:Connect(]:     LOCAL_PLAYER.CharacterAdded:Connect(WatchFire);  -  Edit
-  02:26:48.310  L2291 [:Connect(function]:         Character:GetAttributeChangedSignal("OnFire"):Connect(function() -- Line: 1099  -  Edit
-  02:26:48.310  L2291 [:Connect(]:         Character:GetAttributeChangedSignal("OnFire"):Connect(function() -- Line: 1099  -  Edit
-  02:26:48.310  L2339 [:Connect(function]:     u1:Connect(function(p241) -- Line: 1493  -  Edit
-  02:26:48.310  L2339 [:Connect(]:     u1:Connect(function(p241) -- Line: 1493  -  Edit
-  02:26:48.310  L2355 [:Connect(]:         REPLICATED_STORAGE:GetAttributeChangedSignal(v):Connect(Refresh);  -  Edit
-  02:26:48.310  L2358 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("GauntletPowers"):Connect(FillPowers);  -  Edit
-  02:26:48.310  L2359 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("GauntletPacts"):Connect(FillInfo);  -  Edit
-  02:26:48.310  L2363 [:Connect(function]:         __Infos.ChildAdded:Connect(function(p243) -- Line: 1506  -  Edit
-  02:26:48.310  L2363 [:Connect(]:         __Infos.ChildAdded:Connect(function(p243) -- Line: 1506  -  Edit
-  02:26:48.310  L2372 [:Connect(]:     u234:GetAttributeChangedSignal("UIC_CurrentScale"):Connect(Arrange);  -  Edit
-  02:26:48.312  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Tips  -  Edit
-  02:26:48.312  CLASS: ModuleScript  -  Edit
-  02:26:48.312  L458 [:Connect(function]:         Text:GetPropertyChangedSignal("TextBounds"):Connect(function() -- Line: 408  -  Edit
-  02:26:48.312  L458 [:Connect(]:         Text:GetPropertyChangedSignal("TextBounds"):Connect(function() -- Line: 408  -  Edit
-  02:26:48.312  L1422 [:Connect(function]:         v214.Activated:Connect(function() -- Line: 915  -  Edit
-  02:26:48.312  L1422 [:Connect(]:         v214.Activated:Connect(function() -- Line: 915  -  Edit
-  02:26:48.312  L1631 [:Connect(function]:         v227.Close.Activated:Connect(function() -- Line: 1085  -  Edit
-  02:26:48.312  L1631 [:Connect(]:         v227.Close.Activated:Connect(function() -- Line: 1085  -  Edit
-  02:26:48.312  L1971 [:Connect(function]:     v297.Completed:Connect(function() -- Line: 1293  -  Edit
-  02:26:48.312  L1971 [:Connect(]:     v297.Completed:Connect(function() -- Line: 1293  -  Edit
-  02:26:48.313  L2214 [:Connect(function]:     table.insert(u322, u318.MouseEnter:Connect(function() -- Line: 1427  -  Edit
-  02:26:48.313  L2214 [:Connect(]:     table.insert(u322, u318.MouseEnter:Connect(function() -- Line: 1427  -  Edit
-  02:26:48.313  L2243 [:Connect(function]:     table.insert(u322, u318.MouseLeave:Connect(function() -- Line: 1440  -  Edit
-  02:26:48.313  L2243 [:Connect(]:     table.insert(u322, u318.MouseLeave:Connect(function() -- Line: 1440  -  Edit
-  02:26:48.313  L2252 [:Connect(function]:     table.insert(u322, u318.InputBegan:Connect(function(p336) -- Line: 1447  -  Edit
-  02:26:48.313  L2252 [:Connect(]:     table.insert(u322, u318.InputBegan:Connect(function(p336) -- Line: 1447  -  Edit
-  02:26:48.313  L2269 [:Connect(function]:     table.insert(u322, u318.InputEnded:Connect(function(p338) -- Line: 1461  -  Edit
-  02:26:48.313  L2269 [:Connect(]:     table.insert(u322, u318.InputEnded:Connect(function(p338) -- Line: 1461  -  Edit
-  02:26:48.313  L2325 [:Connect(]:         table.insert(u322, u318.Activated:Connect(Click));  -  Edit
-  02:26:48.313  L2327 [:Connect(function]:         table.insert(u322, u318.InputBegan:Connect(function(p341) -- Line: 1496  -  Edit
-  02:26:48.313  L2327 [:Connect(]:         table.insert(u322, u318.InputBegan:Connect(function(p341) -- Line: 1496  -  Edit
-  02:26:48.313  L2335 [:Connect(function]:     table.insert(u322, u318.SelectionGained:Connect(function() -- Line: 1502  -  Edit
-  02:26:48.313  L2335 [:Connect(]:     table.insert(u322, u318.SelectionGained:Connect(function() -- Line: 1502  -  Edit
-  02:26:48.313  L2339 [:Connect(function]:     table.insert(u322, u318.SelectionLost:Connect(function() -- Line: 1505  -  Edit
-  02:26:48.313  L2339 [:Connect(]:     table.insert(u322, u318.SelectionLost:Connect(function() -- Line: 1505  -  Edit
-  02:26:48.313  L2511 [:Connect(function]:     UserInputService.InputBegan:Connect(function(p350) -- Line: 1638  -  Edit
-  02:26:48.313  L2511 [:Connect(]:     UserInputService.InputBegan:Connect(function(p350) -- Line: 1638  -  Edit
-  02:26:48.313  L2534 [:Connect(function]:     RunService.Heartbeat:Connect(function(p353) -- Line: 1657  -  Edit
-  02:26:48.313  L2534 [:Connect(]:     RunService.Heartbeat:Connect(function(p353) -- Line: 1657  -  Edit
-  02:26:48.314  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.TextFloor  -  Edit
-  02:26:48.314  CLASS: ModuleScript  -  Edit
-  02:26:48.314  L518 [:Connect(]:     u65:GetPropertyChangedSignal("Text"):Connect(Changed);  -  Edit
-  02:26:48.314  L519 [:Connect(]:     u65:GetPropertyChangedSignal("TextSize"):Connect(Changed);  -  Edit
-  02:26:48.314  L575 [:Connect(function]:     u76.Window.DescendantAdded:Connect(function(p77) -- Line: 338  -  Edit
-  02:26:48.314  L575 [:Connect(]:     u76.Window.DescendantAdded:Connect(function(p77) -- Line: 338  -  Edit
-  02:26:48.314  L601 [:Connect(function]: Localize.TranslatorChanged:Connect(function() -- Line: 360  -  Edit
-  02:26:48.314  L601 [:Connect(]: Localize.TranslatorChanged:Connect(function() -- Line: 360  -  Edit
-  02:26:48.315  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Tilt  -  Edit
-  02:26:48.315  CLASS: ModuleScript  -  Edit
-  02:26:48.315  L257 [:Connect(]:             u8 = RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.315  L393 [:Connect(]:                 u8 = RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.315  L397 [:Connect(function]:     UserInputService.LastInputTypeChanged:Connect(function(p43) -- Line: 193  -  Edit
-  02:26:48.315  L397 [:Connect(]:     UserInputService.LastInputTypeChanged:Connect(function(p43) -- Line: 193  -  Edit
-  02:26:48.315  L427 [:Connect(]:                 u8 = RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.315  L431 [:Connect(function]:     UserInputService.InputChanged:Connect(function(p46) -- Line: 198  -  Edit
-  02:26:48.315  L431 [:Connect(]:     UserInputService.InputChanged:Connect(function(p46) -- Line: 198  -  Edit
-  02:26:48.315  L450 [:Connect(]:                 u8 = RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.315  L494 [:Connect(]:                 u8 = RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.316  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Cut  -  Edit
-  02:26:48.316  CLASS: ModuleScript  -  Edit
-  02:26:48.316  L345 [:Connect(function]:         u47 = u44:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 257  -  Edit
-  02:26:48.316  L345 [:Connect(]:         u47 = u44:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 257  -  Edit
-  02:26:48.316  L407 [:Connect(function]:     u44:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() -- Line: 316  -  Edit
-  02:26:48.316  L407 [:Connect(]:     u44:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() -- Line: 316  -  Edit
-  02:26:48.316  L411 [:Connect(function]:     u44:GetPropertyChangedSignal("BackgroundTransparency"):Connect(function() -- Line: 319  -  Edit
-  02:26:48.316  L411 [:Connect(]:     u44:GetPropertyChangedSignal("BackgroundTransparency"):Connect(function() -- Line: 319  -  Edit
-  02:26:48.316  L418 [:Connect(function]:             u54:GetPropertyChangedSignal(v):Connect(function() -- Line: 324  -  Edit
-  02:26:48.316  L418 [:Connect(]:             u54:GetPropertyChangedSignal(v):Connect(function() -- Line: 324  -  Edit
-  02:26:48.316  L481 [:Connect(function]:         u55:GetPropertyChangedSignal("Color"):Connect(function() -- Line: 369  -  Edit
-  02:26:48.316  L481 [:Connect(]:         u55:GetPropertyChangedSignal("Color"):Connect(function() -- Line: 369  -  Edit
-  02:26:48.316  L485 [:Connect(function]:         u55:GetPropertyChangedSignal("Transparency"):Connect(function() -- Line: 372  -  Edit
-  02:26:48.316  L485 [:Connect(]:         u55:GetPropertyChangedSignal("Transparency"):Connect(function() -- Line: 372  -  Edit
-  02:26:48.316  L489 [:Connect(]:         u55:GetPropertyChangedSignal("Thickness"):Connect(PlaceRing);  -  Edit
-  02:26:48.316  L490 [:Connect(function]:         u55:GetPropertyChangedSignal("Enabled"):Connect(function() -- Line: 376  -  Edit
-  02:26:48.316  L490 [:Connect(]:         u55:GetPropertyChangedSignal("Enabled"):Connect(function() -- Line: 376  -  Edit
-  02:26:48.316  L500 [:Connect(function]:             u61:GetPropertyChangedSignal("Rotation"):Connect(function() -- Line: 385  -  Edit
-  02:26:48.316  L500 [:Connect(]:             u61:GetPropertyChangedSignal("Rotation"):Connect(function() -- Line: 385  -  Edit
-  02:26:48.316  L551 [:Connect(function]:     u44:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 415  -  Edit
-  02:26:48.316  L551 [:Connect(]:     u44:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 415  -  Edit
-  02:26:48.316  L602 [:Connect(function]:     p68.DescendantAdded:Connect(function(p69) -- Line: 453  -  Edit
-  02:26:48.316  L602 [:Connect(]:     p68.DescendantAdded:Connect(function(p69) -- Line: 453  -  Edit
-  02:26:48.316  L608 [:Connect(function]:     RunService.Heartbeat:Connect(function() -- Line: 458  -  Edit
-  02:26:48.316  L608 [:Connect(]:     RunService.Heartbeat:Connect(function() -- Line: 458  -  Edit
-  02:26:48.317  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.TopbarStyle  -  Edit
-  02:26:48.317  CLASS: ModuleScript  -  Edit
-  02:26:48.317  L88 [:Connect(function]:     u14.joinedParent:Connect(function(p15) -- Line: 87  -  Edit
-  02:26:48.317  L88 [:Connect(]:     u14.joinedParent:Connect(function(p15) -- Line: 87  -  Edit
-  02:26:48.317  L111 [:Connect(]:     u14.toggled:Connect(CompactAll);  -  Edit
-  02:26:48.317  L115 [:Connect(function]:         Instance2:GetPropertyChangedSignal("Image"):Connect(function() -- Line: 95  -  Edit
-  02:26:48.317  L115 [:Connect(]:         Instance2:GetPropertyChangedSignal("Image"):Connect(function() -- Line: 95  -  Edit
-  02:26:48.317  L334 [:Connect(function]:     result.iconAdded:Connect(function(p47) -- Line: 200  -  Edit
-  02:26:48.317  L334 [:Connect(]:     result.iconAdded:Connect(function(p47) -- Line: 200  -  Edit
-  02:26:48.317  L341 [:Connect(]:         UserInputService:GetPropertyChangedSignal(v):Connect(CompactAll);  -  Edit
-  02:26:48.317  L344 [:Connect(]:     workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(CompactAll);  -  Edit
-  02:26:48.317  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.WarnTop  -  Edit
-  02:26:48.317  CLASS: ModuleScript  -  Edit
-  02:26:48.317  L155 [:Connect(function]:     u21:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 96  -  Edit
-  02:26:48.317  L155 [:Connect(]:     u21:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 96  -  Edit
-  02:26:48.317  L168 [:Connect(function]:         u21:GetPropertyChangedSignal(v):Connect(function() -- Line: 102  -  Edit
-  02:26:48.317  L168 [:Connect(]:         u21:GetPropertyChangedSignal(v):Connect(function() -- Line: 102  -  Edit
-  02:26:48.317  L192 [:Connect(]:     p25.DescendantAdded:Connect(Bind);  -  Edit
-  02:26:48.318  L193 [:Connect(]:     CollectionService:GetInstanceAddedSignal(u1.TAG):Connect(Bind);  -  Edit
-  02:26:48.318  L199 [:Connect(function]:     RunService.Heartbeat:Connect(function() -- Line: 122  -  Edit
-  02:26:48.318  L199 [:Connect(]:     RunService.Heartbeat:Connect(function() -- Line: 122  -  Edit
-  02:26:48.318  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Localize  -  Edit
-  02:26:48.318  CLASS: ModuleScript  -  Edit
-  02:26:48.318  L700 [:Connect(function]:         u97:GetPropertyChangedSignal("TextBounds"):Connect(function() -- Line: 529  -  Edit
-  02:26:48.318  L700 [:Connect(]:         u97:GetPropertyChangedSignal("TextBounds"):Connect(function() -- Line: 529  -  Edit
-  02:26:48.318  L723 [:Connect(function]:         u97:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 536  -  Edit
-  02:26:48.318  L723 [:Connect(]:         u97:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- Line: 536  -  Edit
-  02:26:48.318  L805 [:Connect(function]:             u113:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 587  -  Edit
-  02:26:48.318  L805 [:Connect(]:             u113:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 587  -  Edit
-  02:26:48.318  L810 [:Connect(function]:             u113:GetPropertyChangedSignal("TextSize"):Connect(function() -- Line: 591  -  Edit
-  02:26:48.318  L810 [:Connect(]:             u113:GetPropertyChangedSignal("TextSize"):Connect(function() -- Line: 591  -  Edit
-  02:26:48.318  L814 [:Connect(function]:             u113:GetPropertyChangedSignal("Size"):Connect(function() -- Line: 594  -  Edit
-  02:26:48.318  L814 [:Connect(]:             u113:GetPropertyChangedSignal("Size"):Connect(function() -- Line: 594  -  Edit
-  02:26:48.318  L933 [:Connect(]:     Players.PlayerAdded:Connect(AddPlayer);  -  Edit
-  02:26:48.318  L934 [:Connect(]:     PlayerGui.DescendantAdded:Connect(Register);  -  Edit
-  02:26:48.319  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.HudClassic  -  Edit
-  02:26:48.319  CLASS: ModuleScript  -  Edit
-  02:26:48.319  L145 [:Connect(function]:     p20.MouseEnter:Connect(function() -- Line: 132  -  Edit
-  02:26:48.319  L145 [:Connect(]:     p20.MouseEnter:Connect(function() -- Line: 132  -  Edit
-  02:26:48.319  L159 [:Connect(function]:     p20.MouseLeave:Connect(function() -- Line: 140  -  Edit
-  02:26:48.319  L159 [:Connect(]:     p20.MouseLeave:Connect(function() -- Line: 140  -  Edit
-  02:26:48.319  L170 [:Connect(function]:     p20.MouseButton1Down:Connect(function() -- Line: 147  -  Edit
-  02:26:48.319  L170 [:Connect(]:     p20.MouseButton1Down:Connect(function() -- Line: 147  -  Edit
-  02:26:48.319  L176 [:Connect(]:     p20.MouseButton1Up:Connect(Rest);  -  Edit
-  02:26:48.319  L177 [:Connect(function]:     p20.Activated:Connect(function() -- Line: 151  -  Edit
-  02:26:48.319  L177 [:Connect(]:     p20.Activated:Connect(function() -- Line: 151  -  Edit
-  02:26:48.319  L240 [:Connect(]:     u29:GetPropertyChangedSignal("Visible"):Connect(Copy);  -  Edit
-  02:26:48.319  L243 [:Connect(]:         Text:GetPropertyChangedSignal("Text"):Connect(Copy);  -  Edit
-  02:26:48.319  L268 [:Connect(function]:     p31.Activated:Connect(function() -- Line: 204  -  Edit
-  02:26:48.319  L268 [:Connect(]:     p31.Activated:Connect(function() -- Line: 204  -  Edit
-  02:26:48.319  L328 [:Connect(function]:         Leave.Activated:Connect(function() -- Line: 249  -  Edit
-  02:26:48.319  L328 [:Connect(]:         Leave.Activated:Connect(function() -- Line: 249  -  Edit
-  02:26:48.319  L338 [:Connect(]:         REPLICATED_STORAGE:GetAttributeChangedSignal("Dungeon"):Connect(RefreshLeave);  -  Edit
-  02:26:48.319  L392 [:Connect(]:         LOCAL_PLAYER:GetAttributeChangedSignal("VipServerOwner"):Connect(RefreshVip);  -  Edit
-  02:26:48.319  L557 [:Connect(function]:             child.Activated:Connect(function() -- Line: 378  -  Edit
-  02:26:48.319  L557 [:Connect(]:             child.Activated:Connect(function() -- Line: 378  -  Edit
-  02:26:48.319  L564 [:Connect(function]:     GUI_FUNCTIONS.Changed:Connect(function(p54, p55, p56) -- Line: 384  -  Edit
-  02:26:48.319  L564 [:Connect(]:     GUI_FUNCTIONS.Changed:Connect(function(p54, p55, p56) -- Line: 384  -  Edit
-  02:26:48.320  L682 [:Connect(]:         LOCAL_PLAYER:GetAttributeChangedSignal("PetsArise"):Connect(RefreshSummon);  -  Edit
-  02:26:48.320  L706 [:Connect(]:     game:GetService("UserInputService").LastInputTypeChanged:Connect(RefreshKeys);  -  Edit
-  02:26:48.320  L711 [:Connect(]:         ChangeActionBar.Activated:Connect(u10.ToggleBar);  -  Edit
-  02:26:48.320  L714 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("ActionBar"):Connect(ApplyBar);  -  Edit
-  02:26:48.320  L968 [:Connect(function]:         TextButton.Activated:Connect(function() -- Line: 603  -  Edit
-  02:26:48.320  L968 [:Connect(]:         TextButton.Activated:Connect(function() -- Line: 603  -  Edit
-  02:26:48.320  L980 [:Connect(function]:     RunService.Heartbeat:Connect(function(p107) -- Line: 614  -  Edit
-  02:26:48.320  L980 [:Connect(]:     RunService.Heartbeat:Connect(function(p107) -- Line: 614  -  Edit
-  02:26:48.320  L1038 [:Connect(function]:         Close.Activated:Connect(function() -- Line: 642  -  Edit
-  02:26:48.320  L1038 [:Connect(]:         Close.Activated:Connect(function() -- Line: 642  -  Edit
-  02:26:48.320  L1062 [:Connect(function]:         ShadowGeneral.Button.Activated:Connect(function() -- Line: 659  -  Edit
-  02:26:48.320  L1062 [:Connect(]:         ShadowGeneral.Button.Activated:Connect(function() -- Line: 659  -  Edit
-  02:26:48.320  L1066 [:Connect(]:         LOCAL_PLAYER:GetAttributeChangedSignal("SArmy"):Connect(Refresh);  -  Edit
-  02:26:48.320  L1321 [:Connect(]:     GUI_FUNCTIONS.Changed:Connect(OnHudChanged);  -  Edit
-  02:26:48.320  L1333 [:Connect(function]:     PLAYER_GUI:GetAttributeChangedSignal("IsVanishing"):Connect(function() -- Line: 818  -  Edit
-  02:26:48.320  L1333 [:Connect(]:     PLAYER_GUI:GetAttributeChangedSignal("IsVanishing"):Connect(function() -- Line: 818  -  Edit
-  02:26:48.320  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.ClassicFrame  -  Edit
-  02:26:48.320  CLASS: ModuleScript  -  Edit
-  02:26:48.320  L69 [:Connect(function]:         u17:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 84  -  Edit
-  02:26:48.321  L69 [:Connect(]:         u17:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 84  -  Edit
-  02:26:48.321  L331 [:Connect(function]:         NUI_PickBar:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 265  -  Edit
-  02:26:48.321  L331 [:Connect(]:         NUI_PickBar:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 265  -  Edit
-  02:26:48.321  L415 [:Connect(function]:         u76:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 324, Name: Copy  -  Edit
-  02:26:48.321  L415 [:Connect(]:         u76:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 324, Name: Copy  -  Edit
-  02:26:48.321  L436 [:Connect(]:         u80:GetPropertyChangedSignal("Image"):Connect(Copy);  -  Edit
-  02:26:48.321  L542 [:Connect(function]:         Text:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 408, Name: Copy  -  Edit
-  02:26:48.321  L542 [:Connect(]:         Text:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 408, Name: Copy  -  Edit
-  02:26:48.321  L597 [:Connect(]:     u98:GetPropertyChangedSignal("Visible"):Connect(v101);  -  Edit
-  02:26:48.321  L600 [:Connect(]:         Text:GetPropertyChangedSignal("Text"):Connect(v101);  -  Edit
-  02:26:48.321  L718 [:Connect(]:             u117:GetPropertyChangedSignal("Visible"):Connect(QueueCompact);  -  Edit
-  02:26:48.321  L737 [:Connect(]:                         p118:GetPropertyChangedSignal(v):Connect(Queue);  -  Edit
-  02:26:48.321  L744 [:Connect(]:                     p118:GetPropertyChangedSignal("TextColor3"):Connect(Queue);  -  Edit
-  02:26:48.321  L752 [:Connect(function]:             u117.DescendantAdded:Connect(function(p119) -- Line: 554  -  Edit
-  02:26:48.321  L752 [:Connect(]:             u117.DescendantAdded:Connect(function(p119) -- Line: 554  -  Edit
-  02:26:48.321  L777 [:Connect(function]:                 UICScale:GetPropertyChangedSignal("Scale"):Connect(function() -- Line: 565  -  Edit
-  02:26:48.321  L777 [:Connect(]:                 UICScale:GetPropertyChangedSignal("Scale"):Connect(function() -- Line: 565  -  Edit
-  02:26:48.321  L787 [:Connect(function]:                 u120 = u117.ChildAdded:Connect(function(p121) -- Line: 574  -  Edit
-  02:26:48.321  L787 [:Connect(]:                 u120 = u117.ChildAdded:Connect(function(p121) -- Line: 574  -  Edit
-  02:26:48.321  L814 [:Connect(function]:     u114:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 590  -  Edit
-  02:26:48.321  L814 [:Connect(]:     u114:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 590  -  Edit
-  02:26:48.321  L1094 [:Connect(function]:     v144.win_body.DescendantAdded:Connect(function(u148) -- Line: 782  -  Edit
-  02:26:48.321  L1094 [:Connect(]:     v144.win_body.DescendantAdded:Connect(function(u148) -- Line: 782  -  Edit
-  02:26:48.321  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.AwayChip  -  Edit
-  02:26:48.321  CLASS: ModuleScript  -  Edit
-  02:26:48.321  L96 [:Connect(function]:     lb_away.stop.NUI_Click.Activated:Connect(function() -- Line: 75  -  Edit
-  02:26:48.321  L96 [:Connect(]:     lb_away.stop.NUI_Click.Activated:Connect(function() -- Line: 75  -  Edit
-  02:26:48.321  L107 [:Connect(function]:     lb_away.NUI_Click.Activated:Connect(function() -- Line: 80  -  Edit
-  02:26:48.321  L107 [:Connect(]:     lb_away.NUI_Click.Activated:Connect(function() -- Line: 80  -  Edit
-  02:26:48.321  L115 [:Connect(function]:     GENERAL_EVENT:Connect(function(p11) -- Line: 86  -  Edit
-  02:26:48.321  L115 [:Connect(]:     GENERAL_EVENT:Connect(function(p11) -- Line: 86  -  Edit
-  02:26:48.322  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.ClassicReal  -  Edit
-  02:26:48.322  CLASS: ModuleScript  -  Edit
-  02:26:48.322  L8 [ReferenceBridge("GENERAL_EVENT")]: local u1 = require(ReplicatedStorage:WaitForChild("BridgeNet2")).ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.322  L252 [:Connect(function]:             u24.Activated:Connect(function() -- Line: 218  -  Edit
-  02:26:48.322  L252 [:Connect(]:             u24.Activated:Connect(function() -- Line: 218  -  Edit
-  02:26:48.322  L385 [:Connect(]:             Apex:GetPropertyChangedSignal("Visible"):Connect(PlaceDrops);  -  Edit
-  02:26:48.322  L450 [:Connect(]:     u40:GetPropertyChangedSignal("Visible"):Connect(Apply);  -  Edit
-  02:26:48.323  L587 [:Connect(function]:     v57.Activated:Connect(function() -- Line: 400  -  Edit
-  02:26:48.323  L587 [:Connect(]:     v57.Activated:Connect(function() -- Line: 400  -  Edit
-  02:26:48.323  L624 [:Connect(]:     game:GetService("UserInputService").LastInputTypeChanged:Connect(Keys);  -  Edit
-  02:26:48.323  L634 [:Connect(function]:     u59:GetPropertyChangedSignal("Position"):Connect(function() -- Line: 444  -  Edit
-  02:26:48.323  L634 [:Connect(]:     u59:GetPropertyChangedSignal("Position"):Connect(function() -- Line: 444  -  Edit
-  02:26:48.323  L663 [:Connect(function]:             u62:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 467  -  Edit
-  02:26:48.323  L663 [:Connect(]:             u62:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 467  -  Edit
-  02:26:48.323  L689 [:Connect(function]:         LeftContainer:GetPropertyChangedSignal("Position"):Connect(function() -- Line: 444  -  Edit
-  02:26:48.323  L689 [:Connect(]:         LeftContainer:GetPropertyChangedSignal("Position"):Connect(function() -- Line: 444  -  Edit
-  02:26:48.323  L881 [:Connect(function]:         u76:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 619  -  Edit
-  02:26:48.323  L881 [:Connect(]:         u76:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 619  -  Edit
-  02:26:48.323  L1019 [:Connect(]:     u86:GetPropertyChangedSignal("Visible"):Connect(Sync);  -  Edit
-  02:26:48.323  L1020 [:Connect(]:     u86:GetAttributeChangedSignal("CurrentPet"):Connect(Sync);  -  Edit
-  02:26:48.323  L1025 [:Connect(]:     GuiFunctions.Changed:Connect(OnHudChanged);  -  Edit
-  02:26:48.323  L1028 [:Connect(]:     u1:Connect(OnSpin);  -  Edit
-  02:26:48.323  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Bake  -  Edit
-  02:26:48.323  CLASS: ModuleScript  -  Edit
-  02:26:48.324  L523 [:Connect(function]:         table.insert(v91.Conns, v.Changed:Connect(function(p92) -- Line: 364  -  Edit
-  02:26:48.324  L523 [:Connect(]:         table.insert(v91.Conns, v.Changed:Connect(function(p92) -- Line: 364  -  Edit
-  02:26:48.324  L534 [:Connect(]:             table.insert(v91.Conns, v93.Changed:Connect(Changed));  -  Edit
-  02:26:48.324  L538 [:Connect(function]:     table.insert(v91.Conns, u84.ChildAdded:Connect(function(p94) -- Line: 375  -  Edit
-  02:26:48.324  L538 [:Connect(]:     table.insert(v91.Conns, u84.ChildAdded:Connect(function(p94) -- Line: 375  -  Edit
-  02:26:48.324  L544 [:Connect(function]:     table.insert(v91.Conns, u84.ChildRemoved:Connect(function(p95) -- Line: 380  -  Edit
-  02:26:48.324  L544 [:Connect(]:     table.insert(v91.Conns, u84.ChildRemoved:Connect(function(p95) -- Line: 380  -  Edit
-  02:26:48.324  L552 [:Connect(function]:     table.insert(Conns, PropertyChangedSignal:Connect(function() -- Line: 387  -  Edit
-  02:26:48.324  L552 [:Connect(]:     table.insert(Conns, PropertyChangedSignal:Connect(function() -- Line: 387  -  Edit
-  02:26:48.324  L793 [:Connect(function]:         u5[p121] = p121.DescendantAdded:Connect(function(p122) -- Line: 561  -  Edit
-  02:26:48.324  L793 [:Connect(]:         u5[p121] = p121.DescendantAdded:Connect(function(p122) -- Line: 561  -  Edit
-  02:26:48.324  L898 [:Connect(function]:     ReplicatedStorage:GetAttributeChangedSignal("UiBake"):Connect(function() -- Line: 622  -  Edit
-  02:26:48.324  L898 [:Connect(]:     ReplicatedStorage:GetAttributeChangedSignal("UiBake"):Connect(function() -- Line: 622  -  Edit
-  02:26:48.324  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.OfferChip  -  Edit
-  02:26:48.324  CLASS: ModuleScript  -  Edit
-  02:26:48.324  L331 [:Connect(function]:     lb_offer.Activated:Connect(function() -- Line: 252  -  Edit
-  02:26:48.324  L331 [:Connect(]:     lb_offer.Activated:Connect(function() -- Line: 252  -  Edit
-  02:26:48.324  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.HudTouch  -  Edit
-  02:26:48.324  CLASS: ModuleScript  -  Edit
-  02:26:48.324  L167 [:Connect(function]:     p25:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 103  -  Edit
-  02:26:48.324  L167 [:Connect(]:     p25:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 103  -  Edit
-  02:26:48.324  L173 [:Connect(function]:         workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function() -- Line: 107  -  Edit
-  02:26:48.324  L173 [:Connect(]:         workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function() -- Line: 107  -  Edit
-  02:26:48.325  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.HudReveal  -  Edit
-  02:26:48.325  CLASS: ModuleScript  -  Edit
-  02:26:48.325  L276 [:Connect(function]:     LOCAL_PLAYER:GetAttributeChangedSignal("NoviceHud"):Connect(function() -- Line: 175  -  Edit
-  02:26:48.325  L276 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("NoviceHud"):Connect(function() -- Line: 175  -  Edit
-  02:26:48.325  L280 [:Connect(function]:     LOCAL_PLAYER:GetAttributeChangedSignal("NoviceIsland"):Connect(function() -- Line: 178  -  Edit
-  02:26:48.325  L280 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("NoviceIsland"):Connect(function() -- Line: 178  -  Edit
-  02:26:48.325  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.AdButton  -  Edit
-  02:26:48.325  CLASS: ModuleScript  -  Edit
-  02:26:48.325  L292 [:Connect(function]:     u18.Activated:Connect(function() -- Line: 179  -  Edit
-  02:26:48.325  L292 [:Connect(]:     u18.Activated:Connect(function() -- Line: 179  -  Edit
-  02:26:48.325  L433 [:Connect(]: LOCAL_PLAYER:GetAttributeChangedSignal("AdsDone"):Connect(Done);  -  Edit
-  02:26:48.325  L440 [:Connect(function]: LOCAL_PLAYER:GetAttributeChangedSignal(AdsInfo.Attribute):Connect(function() -- Line: 238  -  Edit
-  02:26:48.325  L440 [:Connect(]: LOCAL_PLAYER:GetAttributeChangedSignal(AdsInfo.Attribute):Connect(function() -- Line: 238  -  Edit
-  02:26:48.326  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.QuickEquip  -  Edit
-  02:26:48.326  CLASS: ModuleScript  -  Edit
-  02:26:48.326  L40 [:Connect(function]: game:GetService("RunService").Heartbeat:Connect(function(p8) -- Line: 17  -  Edit
-  02:26:48.326  L40 [:Connect(]: game:GetService("RunService").Heartbeat:Connect(function(p8) -- Line: 17  -  Edit
-  02:26:48.326  L133 [:Connect(function]:             v18.Activated:Connect(function() -- Line: 82  -  Edit
-  02:26:48.326  L133 [:Connect(]:             v18.Activated:Connect(function() -- Line: 82  -  Edit
-  02:26:48.326  L151 [:Connect(]:         qe_dim.Activated:Connect(u16);  -  Edit
-  02:26:48.326  L221 [:Connect(function]:     quick_equip.Activated:Connect(function() -- Line: 146  -  Edit
-  02:26:48.326  L221 [:Connect(]:     quick_equip.Activated:Connect(function() -- Line: 146  -  Edit
-  02:26:48.326  L235 [:Connect(function]:             v26.Activated:Connect(function() -- Line: 154  -  Edit
-  02:26:48.326  L235 [:Connect(]:             v26.Activated:Connect(function() -- Line: 154  -  Edit
-  02:26:48.326  L244 [:Connect(function]:     u24:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 159  -  Edit
-  02:26:48.326  L244 [:Connect(]:     u24:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 159  -  Edit
-  02:26:48.326  L248 [:Connect(function]:     Common.REPLICATED_STORAGE.AttributeChanged:Connect(function() -- Line: 160  -  Edit
-  02:26:48.326  L248 [:Connect(]:     Common.REPLICATED_STORAGE.AttributeChanged:Connect(function() -- Line: 160  -  Edit
-  02:26:48.326  L255 [:Connect(function]: Common.GENERAL_EVENT:Connect(function(p27) -- Line: 164  -  Edit
-  02:26:48.326  L255 [:Connect(]: Common.GENERAL_EVENT:Connect(function(p27) -- Line: 164  -  Edit
-  02:26:48.326  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.QuestGuide  -  Edit
-  02:26:48.326  CLASS: ModuleScript  -  Edit
-  02:26:48.326  L385 [:Connect(function]:     u2.Activated:Connect(function() -- Line: 254  -  Edit
-  02:26:48.327  L385 [:Connect(]:     u2.Activated:Connect(function() -- Line: 254  -  Edit
-  02:26:48.327  L413 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("QuestGuide"):Connect(Paint);  -  Edit
-  02:26:48.327  L414 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("QuestGuideAim"):Connect(OnAim);  -  Edit
-  02:26:48.327  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.ToastRoom  -  Edit
-  02:26:48.327  CLASS: ModuleScript  -  Edit
-  02:26:48.327  L144 [:Connect(function]:         p20:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 110  -  Edit
-  02:26:48.327  L144 [:Connect(]:         p20:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 110  -  Edit
-  02:26:48.327  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.QuestQuick  -  Edit
-  02:26:48.327  CLASS: ModuleScript  -  Edit
-  02:26:48.327  L383 [:Connect(function]:     v36.Activated:Connect(function() -- Line: 279  -  Edit
-  02:26:48.327  L383 [:Connect(]:     v36.Activated:Connect(function() -- Line: 279  -  Edit
-  02:26:48.327  L503 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("NUI_QuestFolded"):Connect(u3.Refresh);  -  Edit
-  02:26:48.327  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.GuildHall  -  Edit
-  02:26:48.327  CLASS: ModuleScript  -  Edit
-  02:26:48.327  L11 [ReferenceBridge("GENERAL_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.327  L12 [ReferenceBridge("PET_EVENT")]: local u2 = BridgeNet2.ReferenceBridge("PET_EVENT");  -  Edit
-  02:26:48.328  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Stats  -  Edit
-  02:26:48.328  CLASS: ModuleScript  -  Edit
-  02:26:48.328  L600 [:Connect(function]:             v82.Activated:Connect(function() -- Line: 494  -  Edit
-  02:26:48.328  L600 [:Connect(]:             v82.Activated:Connect(function() -- Line: 494  -  Edit
-  02:26:48.328  L644 [:Connect(]:     ScrollingFrame2:GetPropertyChangedSignal("CanvasPosition"):Connect(Highlight);  -  Edit
-  02:26:48.328  L821 [:Connect(function]:         v99.Activated:Connect(function() -- Line: 634  -  Edit
-  02:26:48.328  L821 [:Connect(]:         v99.Activated:Connect(function() -- Line: 634  -  Edit
-  02:26:48.328  L828 [:Connect(function]:         v100.Activated:Connect(function() -- Line: 638  -  Edit
-  02:26:48.328  L828 [:Connect(]:         v100.Activated:Connect(function() -- Line: 638  -  Edit
-  02:26:48.328  L1028 [:Connect(function]:     v125.Activated:Connect(function() -- Line: 795  -  Edit
-  02:26:48.328  L1028 [:Connect(]:     v125.Activated:Connect(function() -- Line: 795  -  Edit
-  02:26:48.328  L1033 [:Connect(function]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 800  -  Edit
-  02:26:48.329  L1033 [:Connect(]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 800  -  Edit
-  02:26:48.329  L1041 [:Connect(function]:     TextBox.FocusLost:Connect(function() -- Line: 806  -  Edit
-  02:26:48.329  L1041 [:Connect(]:     TextBox.FocusLost:Connect(function() -- Line: 806  -  Edit
-  02:26:48.329  L1139 [:Connect(function]:     Level.Activated:Connect(function() -- Line: 876  -  Edit
-  02:26:48.329  L1139 [:Connect(]:     Level.Activated:Connect(function() -- Line: 876  -  Edit
-  02:26:48.329  L1164 [:Connect(function]:     Stats.Activated:Connect(function() -- Line: 879  -  Edit
-  02:26:48.329  L1164 [:Connect(]:     Stats.Activated:Connect(function() -- Line: 879  -  Edit
-  02:26:48.329  L1168 [:Connect(function]:     Talents.Activated:Connect(function() -- Line: 882  -  Edit
-  02:26:48.329  L1168 [:Connect(]:     Talents.Activated:Connect(function() -- Line: 882  -  Edit
-  02:26:48.329  L1176 [:Connect(function]:         Profile.Activated:Connect(function() -- Line: 889  -  Edit
-  02:26:48.329  L1176 [:Connect(]:         Profile.Activated:Connect(function() -- Line: 889  -  Edit
-  02:26:48.329  L1267 [:Connect(function]:         u144.sa_act.btn.Activated:Connect(function() -- Line: 951  -  Edit
-  02:26:48.329  L1267 [:Connect(]:         u144.sa_act.btn.Activated:Connect(function() -- Line: 951  -  Edit
-  02:26:48.329  L1289 [:Connect(function]:             child.Activated:Connect(function() -- Line: 973  -  Edit
-  02:26:48.329  L1289 [:Connect(]:             child.Activated:Connect(function() -- Line: 973  -  Edit
-  02:26:48.329  L1312 [:Connect(]:     btn.Activated:Connect(ResetStats);  -  Edit
-  02:26:48.329  L1346 [:Connect(]:     u10.Extras.Rebirth.Activated:Connect(OpenConfirm);  -  Edit
-  02:26:48.329  L1347 [:Connect(function]:     u10.Extras.General.Activated:Connect(function() -- Line: 1010  -  Edit
-  02:26:48.329  L1347 [:Connect(]:     u10.Extras.General.Activated:Connect(function() -- Line: 1010  -  Edit
-  02:26:48.330  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Modes  -  Edit
-  02:26:48.330  CLASS: ModuleScript  -  Edit
-  02:26:48.330  L1758 [:Connect(function]:             v245.Activated:Connect(function() -- Line: 1095  -  Edit
-  02:26:48.330  L1758 [:Connect(]:             v245.Activated:Connect(function() -- Line: 1095  -  Edit
-  02:26:48.330  L1924 [:Connect(function]:             u274.Activated:Connect(function() -- Line: 1212  -  Edit
-  02:26:48.330  L1924 [:Connect(]:             u274.Activated:Connect(function() -- Line: 1212  -  Edit
-  02:26:48.330  L2456 [:Connect(function]:     TextButton.Activated:Connect(function() -- Line: 1548  -  Edit
-  02:26:48.330  L2456 [:Connect(]:     TextButton.Activated:Connect(function() -- Line: 1548  -  Edit
-  02:26:48.331  L2509 [:Connect(function]:     md_row_side.md_row_go.btn.Activated:Connect(function() -- Line: 1574  -  Edit
-  02:26:48.331  L2509 [:Connect(]:     md_row_side.md_row_go.btn.Activated:Connect(function() -- Line: 1574  -  Edit
-  02:26:48.331  L2658 [:Connect(function]:     u16.BigGo.Activated:Connect(function() -- Line: 1683  -  Edit
-  02:26:48.331  L2658 [:Connect(]:     u16.BigGo.Activated:Connect(function() -- Line: 1683  -  Edit
-  02:26:48.331  L2716 [:Connect(function]:         v341.Activated:Connect(function() -- Line: 1728  -  Edit
-  02:26:48.331  L2716 [:Connect(]:         v341.Activated:Connect(function() -- Line: 1728  -  Edit
-  02:26:48.331  L2780 [:Connect(function]:             v.Activated:Connect(function() -- Line: 1771  -  Edit
-  02:26:48.331  L2780 [:Connect(]:             v.Activated:Connect(function() -- Line: 1771  -  Edit
-  02:26:48.331  L2792 [:Connect(function]:         tabs.worlds.Activated:Connect(function() -- Line: 1781  -  Edit
-  02:26:48.331  L2792 [:Connect(]:         tabs.worlds.Activated:Connect(function() -- Line: 1781  -  Edit
-  02:26:48.331  L2805 [:Connect(]:     u16.Scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(scrolled);  -  Edit
-  02:26:48.331  L2806 [:Connect(]:     u16.Scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(scrolled);  -  Edit
-  02:26:48.331  L2839 [:Connect(function]:     u2:Connect(function(p353) -- Line: 1821  -  Edit
-  02:26:48.331  L2839 [:Connect(]:     u2:Connect(function(p353) -- Line: 1821  -  Edit
-  02:26:48.331  L2845 [:Connect(function]:     u1:Connect(function(p354) -- Line: 1827  -  Edit
-  02:26:48.331  L2845 [:Connect(]:     u1:Connect(function(p354) -- Line: 1827  -  Edit
-  02:26:48.333  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Worlds  -  Edit
-  02:26:48.333  CLASS: ModuleScript  -  Edit
-  02:26:48.333  L769 [:Connect(function]:         v103.Activated:Connect(function() -- Line: 529  -  Edit
-  02:26:48.333  L769 [:Connect(]:         v103.Activated:Connect(function() -- Line: 529  -  Edit
-  02:26:48.333  L821 [:Connect(function]:         u113.md_isle_go.btn.Activated:Connect(function() -- Line: 561  -  Edit
-  02:26:48.333  L821 [:Connect(]:         u113.md_isle_go.btn.Activated:Connect(function() -- Line: 561  -  Edit
-  02:26:48.333  L832 [:Connect(function]:             btn_mark.Activated:Connect(function() -- Line: 569  -  Edit
-  02:26:48.333  L832 [:Connect(]:             btn_mark.Activated:Connect(function() -- Line: 569  -  Edit
-  02:26:48.333  L847 [:Connect(function]:             btn_pass.Activated:Connect(function() -- Line: 578  -  Edit
-  02:26:48.333  L847 [:Connect(]:             btn_pass.Activated:Connect(function() -- Line: 578  -  Edit
-  02:26:48.333  L859 [:Connect(function]:         win_body.tabs.modes.Activated:Connect(function() -- Line: 586  -  Edit
-  02:26:48.333  L859 [:Connect(]:         win_body.tabs.modes.Activated:Connect(function() -- Line: 586  -  Edit
-  02:26:48.334  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Quests  -  Edit
-  02:26:48.334  CLASS: ModuleScript  -  Edit
-  02:26:48.334  L601 [:Connect(function]:     p129.InputBegan:Connect(function(p132) -- Line: 388  -  Edit
-  02:26:48.334  L601 [:Connect(]:     p129.InputBegan:Connect(function(p132) -- Line: 388  -  Edit
-  02:26:48.334  L607 [:Connect(function]:     p129.InputEnded:Connect(function(p133) -- Line: 393  -  Edit
-  02:26:48.334  L607 [:Connect(]:     p129.InputEnded:Connect(function(p133) -- Line: 393  -  Edit
-  02:26:48.334  L1371 [:Connect(function]:         u225.qs_act.btn.Activated:Connect(function() -- Line: 824  -  Edit
-  02:26:48.334  L1371 [:Connect(]:         u225.qs_act.btn.Activated:Connect(function() -- Line: 824  -  Edit
-  02:26:48.334  L1380 [:Connect(function]:         u227.Activated:Connect(function() -- Line: 832  -  Edit
-  02:26:48.334  L1380 [:Connect(]:         u227.Activated:Connect(function() -- Line: 832  -  Edit
-  02:26:48.334  L1443 [:Connect(function]:     qs_head.btn.Activated:Connect(function() -- Line: 895  -  Edit
-  02:26:48.334  L1443 [:Connect(]:     qs_head.btn.Activated:Connect(function() -- Line: 895  -  Edit
-  02:26:48.334  L1471 [:Connect(function]:             v.Activated:Connect(function() -- Line: 913  -  Edit
-  02:26:48.334  L1471 [:Connect(]:             v.Activated:Connect(function() -- Line: 913  -  Edit
-  02:26:48.334  L1495 [:Connect(function]:     u8.Pass.Button.Activated:Connect(function() -- Line: 931  -  Edit
-  02:26:48.334  L1495 [:Connect(]:     u8.Pass.Button.Activated:Connect(function() -- Line: 931  -  Edit
-  02:26:48.334  L1512 [:Connect(function]:             v230.Activated:Connect(function() -- Line: 942  -  Edit
-  02:26:48.334  L1512 [:Connect(]:             v230.Activated:Connect(function() -- Line: 942  -  Edit
-  02:26:48.335  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Shop.Featured  -  Edit
-  02:26:48.335  CLASS: ModuleScript  -  Edit
-  02:26:48.335  L916 [:Connect(function]:         ImageButton.Activated:Connect(function() -- Line: 603  -  Edit
-  02:26:48.335  L916 [:Connect(]:         ImageButton.Activated:Connect(function() -- Line: 603  -  Edit
-  02:26:48.335  L989 [:Connect(function]:     st_vip.MouseEnter:Connect(function() -- Line: 662  -  Edit
-  02:26:48.335  L989 [:Connect(]:     st_vip.MouseEnter:Connect(function() -- Line: 662  -  Edit
-  02:26:48.335  L993 [:Connect(function]:     st_vip.MouseLeave:Connect(function() -- Line: 665  -  Edit
-  02:26:48.335  L993 [:Connect(]:     st_vip.MouseLeave:Connect(function() -- Line: 665  -  Edit
-  02:26:48.335  L1000 [:Connect(function]:     u3.Hero.Buy.Activated:Connect(function() -- Line: 672  -  Edit
-  02:26:48.336  L1000 [:Connect(]:     u3.Hero.Buy.Activated:Connect(function() -- Line: 672  -  Edit
-  02:26:48.336  L1057 [:Connect(function]:     u3.BundleBuy.Activated:Connect(function() -- Line: 719  -  Edit
-  02:26:48.336  L1057 [:Connect(]:     u3.BundleBuy.Activated:Connect(function() -- Line: 719  -  Edit
-  02:26:48.336  L1094 [:Connect(function]:         u142.Buy.Activated:Connect(function() -- Line: 751  -  Edit
-  02:26:48.336  L1094 [:Connect(]:         u142.Buy.Activated:Connect(function() -- Line: 751  -  Edit
-  02:26:48.336  L1124 [:Connect(function]:     Common.LOCAL_PLAYER:GetAttributeChangedSignal("PaidRandom"):Connect(function() -- Line: 773  -  Edit
-  02:26:48.336  L1124 [:Connect(]:     Common.LOCAL_PLAYER:GetAttributeChangedSignal("PaidRandom"):Connect(function() -- Line: 773  -  Edit
-  02:26:48.336  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Shop.Passes  -  Edit
-  02:26:48.336  CLASS: ModuleScript  -  Edit
-  02:26:48.336  L475 [:Connect(function]:     u60.Buy.Activated:Connect(function() -- Line: 338  -  Edit
-  02:26:48.336  L475 [:Connect(]:     u60.Buy.Activated:Connect(function() -- Line: 338  -  Edit
-  02:26:48.336  L510 [:Connect(function]:     v64.Buy.Activated:Connect(function() -- Line: 361  -  Edit
-  02:26:48.336  L510 [:Connect(]:     v64.Buy.Activated:Connect(function() -- Line: 361  -  Edit
-  02:26:48.336  L541 [:Connect(function]:         u67.Buy.Activated:Connect(function() -- Line: 386  -  Edit
-  02:26:48.336  L541 [:Connect(]:         u67.Buy.Activated:Connect(function() -- Line: 386  -  Edit
-  02:26:48.336  L634 [:Connect(function]:         u74.price_row.price_btn.Activated:Connect(function() -- Line: 458  -  Edit
-  02:26:48.336  L634 [:Connect(]:         u74.price_row.price_btn.Activated:Connect(function() -- Line: 458  -  Edit
-  02:26:48.336  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Shop.Gems  -  Edit
-  02:26:48.336  CLASS: ModuleScript  -  Edit
-  02:26:48.336  L146 [:Connect(function]:         v.price_row.price_btn.Activated:Connect(function() -- Line: 126  -  Edit
-  02:26:48.336  L146 [:Connect(]:         v.price_row.price_btn.Activated:Connect(function() -- Line: 126  -  Edit
-  02:26:48.337  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Shop.Boosts  -  Edit
-  02:26:48.337  CLASS: ModuleScript  -  Edit
-  02:26:48.337  L232 [:Connect(function]:         v.price_row.price_btn.Activated:Connect(function() -- Line: 155  -  Edit
-  02:26:48.337  L232 [:Connect(]:         v.price_row.price_btn.Activated:Connect(function() -- Line: 155  -  Edit
-  02:26:48.337  L287 [:Connect(function]:         TextButton.Activated:Connect(function() -- Line: 199  -  Edit
-  02:26:48.337  L287 [:Connect(]:         TextButton.Activated:Connect(function() -- Line: 199  -  Edit
-  02:26:48.337  L291 [:Connect(function]:         v.price_btn.Activated:Connect(function() -- Line: 202  -  Edit
-  02:26:48.337  L291 [:Connect(]:         v.price_btn.Activated:Connect(function() -- Line: 202  -  Edit
-  02:26:48.337  L311 [:Connect(function]:     TextButton.Activated:Connect(function() -- Line: 218  -  Edit
-  02:26:48.337  L311 [:Connect(]:     TextButton.Activated:Connect(function() -- Line: 218  -  Edit
-  02:26:48.337  L337 [:Connect(function]:     Common.LOCAL_PLAYER:GetAttributeChangedSignal(PaidRandom.ATTRIBUTE):Connect(function() -- Line: 239  -  Edit
-  02:26:48.337  L337 [:Connect(]:     Common.LOCAL_PLAYER:GetAttributeChangedSignal(PaidRandom.ATTRIBUTE):Connect(function() -- Line: 239  -  Edit
-  02:26:48.338  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Shop.Modes  -  Edit
-  02:26:48.338  CLASS: ModuleScript  -  Edit
-  02:26:48.338  L989 [:Connect(function]:             u121.Activated:Connect(function() -- Line: 639  -  Edit
-  02:26:48.338  L989 [:Connect(]:             u121.Activated:Connect(function() -- Line: 639  -  Edit
-  02:26:48.338  L1069 [:Connect(function]:     v130.Activated:Connect(function() -- Line: 674  -  Edit
-  02:26:48.338  L1069 [:Connect(]:     v130.Activated:Connect(function() -- Line: 674  -  Edit
-  02:26:48.338  L1123 [:Connect(function]:     v136.Activated:Connect(function() -- Line: 722  -  Edit
-  02:26:48.338  L1123 [:Connect(]:     v136.Activated:Connect(function() -- Line: 722  -  Edit
-  02:26:48.338  L1203 [:Connect(function]:     mode_bar.mode_tickets.Activated:Connect(function() -- Line: 775  -  Edit
-  02:26:48.338  L1203 [:Connect(]:     mode_bar.mode_tickets.Activated:Connect(function() -- Line: 775  -  Edit
-  02:26:48.338  L1207 [:Connect(function]:     mode_bar.mode_gift.Activated:Connect(function() -- Line: 778  -  Edit
-  02:26:48.338  L1207 [:Connect(]:     mode_bar.mode_gift.Activated:Connect(function() -- Line: 778  -  Edit
-  02:26:48.338  L1221 [:Connect(function]:     mode_info.act.Activated:Connect(function() -- Line: 788  -  Edit
-  02:26:48.338  L1221 [:Connect(]:     mode_info.act.Activated:Connect(function() -- Line: 788  -  Edit
-  02:26:48.338  L1327 [:Connect(]: Players.PlayerAdded:Connect(RefreshPickers);  -  Edit
-  02:26:48.338  L1328 [:Connect(function]: Players.PlayerRemoving:Connect(function(u149) -- Line: 865  -  Edit
-  02:26:48.338  L1328 [:Connect(]: Players.PlayerRemoving:Connect(function(u149) -- Line: 865  -  Edit
-  02:26:48.339  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Daily  -  Edit
-  02:26:48.339  CLASS: ModuleScript  -  Edit
-  02:26:48.339  L753 [:Connect(function]:         v101.Button.Activated:Connect(function() -- Line: 405  -  Edit
-  02:26:48.339  L753 [:Connect(]:         v101.Button.Activated:Connect(function() -- Line: 405  -  Edit
-  02:26:48.339  L787 [:Connect(function]:         NUI_Hit.Activated:Connect(function() -- Line: 421  -  Edit
-  02:26:48.339  L787 [:Connect(]:         NUI_Hit.Activated:Connect(function() -- Line: 421  -  Edit
-  02:26:48.340  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Settings  -  Edit
-  02:26:48.340  CLASS: ModuleScript  -  Edit
-  02:26:48.340  L490 [:Connect(function]:         v62.se_toggle.Activated:Connect(function() -- Line: 264  -  Edit
-  02:26:48.340  L490 [:Connect(]:         v62.se_toggle.Activated:Connect(function() -- Line: 264  -  Edit
-  02:26:48.340  L519 [:Connect(function]:             v64.Activated:Connect(function() -- Line: 289  -  Edit
-  02:26:48.340  L519 [:Connect(]:             v64.Activated:Connect(function() -- Line: 289  -  Edit
-  02:26:48.340  L526 [:Connect(function]:         v67[1].Activated:Connect(function() -- Line: 295  -  Edit
-  02:26:48.340  L526 [:Connect(]:         v67[1].Activated:Connect(function() -- Line: 295  -  Edit
-  02:26:48.340  L530 [:Connect(function]:         v67[2].Activated:Connect(function() -- Line: 298  -  Edit
-  02:26:48.340  L530 [:Connect(]:         v67[2].Activated:Connect(function() -- Line: 298  -  Edit
-  02:26:48.340  L763 [:Connect(function]:     TextButton.Activated:Connect(function() -- Line: 475  -  Edit
-  02:26:48.340  L763 [:Connect(]:     TextButton.Activated:Connect(function() -- Line: 475  -  Edit
-  02:26:48.340  L802 [:Connect(function]:         v91.Activated:Connect(function() -- Line: 507  -  Edit
-  02:26:48.340  L802 [:Connect(]:         v91.Activated:Connect(function() -- Line: 507  -  Edit
-  02:26:48.340  L834 [:Connect(function]:     LOCAL_PLAYER:GetAttributeChangedSignal("GroupRank"):Connect(function() -- Line: 531  -  Edit
-  02:26:48.340  L834 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("GroupRank"):Connect(function() -- Line: 531  -  Edit
-  02:26:48.342  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Shadows  -  Edit
-  02:26:48.342  CLASS: ModuleScript  -  Edit
-  02:26:48.342  L356 [:Connect(function]:     u57.MouseEnter:Connect(function() -- Line: 270  -  Edit
-  02:26:48.342  L356 [:Connect(]:     u57.MouseEnter:Connect(function() -- Line: 270  -  Edit
-  02:26:48.342  L369 [:Connect(function]:     u57.MouseLeave:Connect(function() -- Line: 273  -  Edit
-  02:26:48.342  L369 [:Connect(]:     u57.MouseLeave:Connect(function() -- Line: 273  -  Edit
-  02:26:48.342  L2051 [:Connect(function]:         u276.Activated:Connect(function() -- Line: 1096  -  Edit
-  02:26:48.342  L2051 [:Connect(]:         u276.Activated:Connect(function() -- Line: 1096  -  Edit
-  02:26:48.342  L2076 [:Connect(function]:     u278:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1113  -  Edit
-  02:26:48.342  L2076 [:Connect(]:     u278:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1113  -  Edit
-  02:26:48.342  L2089 [:Connect(function]:     u281.Activated:Connect(function() -- Line: 1124  -  Edit
-  02:26:48.342  L2089 [:Connect(]:     u281.Activated:Connect(function() -- Line: 1124  -  Edit
-  02:26:48.342  L2186 [:Connect(]:     ScrollingFrame:GetPropertyChangedSignal("CanvasPosition"):Connect(LayoutEquipBar);  -  Edit
-  02:26:48.342  L2189 [:Connect(function]:         HitButton(v).Activated:Connect(function() -- Line: 1182  -  Edit
-  02:26:48.342  L2189 [:Connect(]:         HitButton(v).Activated:Connect(function() -- Line: 1182  -  Edit
-  02:26:48.342  L2295 [:Connect(]:     v306.Activated:Connect(Reroll);  -  Edit
-  02:26:48.342  L2317 [:Connect(function]:         v312.Activated:Connect(function() -- Line: 1288  -  Edit
-  02:26:48.342  L2317 [:Connect(]:         v312.Activated:Connect(function() -- Line: 1288  -  Edit
-  02:26:48.342  L2354 [:Connect(function]:     TextBox.FocusLost:Connect(function(p314) -- Line: 1317  -  Edit
-  02:26:48.342  L2354 [:Connect(]:     TextBox.FocusLost:Connect(function(p314) -- Line: 1317  -  Edit
-  02:26:48.342  L2445 [:Connect(function]:             u322.Activated:Connect(function() -- Line: 1399  -  Edit
-  02:26:48.342  L2445 [:Connect(]:             u322.Activated:Connect(function() -- Line: 1399  -  Edit
-  02:26:48.342  L2528 [:Connect(function]:         v.Activated:Connect(function() -- Line: 1467  -  Edit
-  02:26:48.342  L2528 [:Connect(]:         v.Activated:Connect(function() -- Line: 1467  -  Edit
-  02:26:48.342  L2560 [:Connect(]:             v327.Activated:Connect(Picker.Cancel);  -  Edit
-  02:26:48.342  L2591 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("SavePetCap"):Connect(RefreshSoon);  -  Edit
-  02:26:48.343  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Inventory.Shared  -  Edit
-  02:26:48.343  CLASS: ModuleScript  -  Edit
-  02:26:48.343  L77 [:Connect(]:                 v12.Activated:Connect(Picker.Cancel);  -  Edit
-  02:26:48.344  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Inventory.Weapons  -  Edit
-  02:26:48.344  CLASS: ModuleScript  -  Edit
-  02:26:48.344  L785 [:Connect(function]:         u123.Activated:Connect(function() -- Line: 506  -  Edit
-  02:26:48.344  L785 [:Connect(]:         u123.Activated:Connect(function() -- Line: 506  -  Edit
-  02:26:48.344  L2120 [:Connect(function]:         v277.Activated:Connect(function() -- Line: 1145  -  Edit
-  02:26:48.344  L2120 [:Connect(]:         v277.Activated:Connect(function() -- Line: 1145  -  Edit
-  02:26:48.344  L2284 [:Connect(function]:     Kit.Hit(iv_gems_head.iv_i, 5).Activated:Connect(function() -- Line: 1258  -  Edit
-  02:26:48.344  L2284 [:Connect(]:     Kit.Hit(iv_gems_head.iv_i, 5).Activated:Connect(function() -- Line: 1258  -  Edit
-  02:26:48.344  L2342 [:Connect(function]:             u300.Activated:Connect(function() -- Line: 1314  -  Edit
-  02:26:48.344  L2342 [:Connect(]:             u300.Activated:Connect(function() -- Line: 1314  -  Edit
-  02:26:48.344  L2491 [:Connect(function]:         v.Activated:Connect(function() -- Line: 1422  -  Edit
-  02:26:48.344  L2491 [:Connect(]:         v.Activated:Connect(function() -- Line: 1422  -  Edit
-  02:26:48.344  L2526 [:Connect(]:     WEAPON_LIST.Changed:Connect(RefreshSoon);  -  Edit
-  02:26:48.346  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Inventory.Relics  -  Edit
-  02:26:48.346  CLASS: ModuleScript  -  Edit
-  02:26:48.346  L637 [:Connect(function]:         u105.Activated:Connect(function() -- Line: 422  -  Edit
-  02:26:48.346  L637 [:Connect(]:         u105.Activated:Connect(function() -- Line: 422  -  Edit
-  02:26:48.346  L2241 [:Connect(]:     ScrollingFrame:GetPropertyChangedSignal("CanvasPosition"):Connect(LayoutEquipBar);  -  Edit
-  02:26:48.346  L2443 [:Connect(function]:         v.Activated:Connect(function() -- Line: 1311  -  Edit
-  02:26:48.346  L2443 [:Connect(]:         v.Activated:Connect(function() -- Line: 1311  -  Edit
-  02:26:48.346  L2457 [:Connect(function]:     u320:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1323  -  Edit
-  02:26:48.346  L2457 [:Connect(]:     u320:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1323  -  Edit
-  02:26:48.346  L2552 [:Connect(function]:     u336:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1323  -  Edit
-  02:26:48.346  L2552 [:Connect(]:     u336:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1323  -  Edit
-  02:26:48.346  L2704 [:Connect(function]:     List:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1323  -  Edit
-  02:26:48.346  L2704 [:Connect(]:     List:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1323  -  Edit
-  02:26:48.346  L2734 [:Connect(function]:             u365.Activated:Connect(function() -- Line: 1500  -  Edit
-  02:26:48.346  L2734 [:Connect(]:             u365.Activated:Connect(function() -- Line: 1500  -  Edit
-  02:26:48.347  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Inventory.Gear  -  Edit
-  02:26:48.347  CLASS: ModuleScript  -  Edit
-  02:26:48.347  L496 [:Connect(function]:         u79.Activated:Connect(function() -- Line: 414  -  Edit
-  02:26:48.347  L496 [:Connect(]:         u79.Activated:Connect(function() -- Line: 414  -  Edit
-  02:26:48.347  L1075 [:Connect(]:     btn.Activated:Connect(OpenSets);  -  Edit
-  02:26:48.347  L1153 [:Connect(]:     v188.Activated:Connect(CloseSets);  -  Edit
-  02:26:48.347  L1581 [:Connect(function]:             u223.slot.Activated:Connect(function() -- Line: 1108  -  Edit
-  02:26:48.347  L1581 [:Connect(]:             u223.slot.Activated:Connect(function() -- Line: 1108  -  Edit
-  02:26:48.347  L1851 [:Connect(function]:     u256:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1320  -  Edit
-  02:26:48.347  L1851 [:Connect(]:     u256:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1320  -  Edit
-  02:26:48.347  L1929 [:Connect(function]:     List:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1369  -  Edit
-  02:26:48.347  L1929 [:Connect(]:     List:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1369  -  Edit
-  02:26:48.347  L1957 [:Connect(function]:         v.Activated:Connect(function() -- Line: 1397  -  Edit
-  02:26:48.347  L1957 [:Connect(]:         v.Activated:Connect(function() -- Line: 1397  -  Edit
-  02:26:48.347  L2014 [:Connect(]:     LOCAL_PLAYER.CharacterAdded:Connect(DollChanged);  -  Edit
-  02:26:48.348  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Inventory.Potions  -  Edit
-  02:26:48.348  CLASS: ModuleScript  -  Edit
-  02:26:48.348  L562 [:Connect(function]:     v81.Activated:Connect(function() -- Line: 395  -  Edit
-  02:26:48.348  L562 [:Connect(]:     v81.Activated:Connect(function() -- Line: 395  -  Edit
-  02:26:48.348  L566 [:Connect(function]:     v83.Activated:Connect(function() -- Line: 398  -  Edit
-  02:26:48.348  L566 [:Connect(]:     v83.Activated:Connect(function() -- Line: 398  -  Edit
-  02:26:48.348  L570 [:Connect(function]:     v82.Activated:Connect(function() -- Line: 401  -  Edit
-  02:26:48.348  L570 [:Connect(]:     v82.Activated:Connect(function() -- Line: 401  -  Edit
-  02:26:48.348  L802 [:Connect(function]:             u115.Activated:Connect(function() -- Line: 568  -  Edit
-  02:26:48.348  L802 [:Connect(]:             u115.Activated:Connect(function() -- Line: 568  -  Edit
-  02:26:48.348  L940 [:Connect(function]:         v.Activated:Connect(function() -- Line: 665  -  Edit
-  02:26:48.348  L940 [:Connect(]:         v.Activated:Connect(function() -- Line: 665  -  Edit
-  02:26:48.349  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Inventory.Mounts  -  Edit
-  02:26:48.349  CLASS: ModuleScript  -  Edit
-  02:26:48.349  L979 [:Connect(function]:         Kit.Hit(v, 10).Activated:Connect(function() -- Line: 545  -  Edit
-  02:26:48.349  L979 [:Connect(]:         Kit.Hit(v, 10).Activated:Connect(function() -- Line: 545  -  Edit
-  02:26:48.349  L1025 [:Connect(function]:     Kit.Hit(iv_mpass.btn, 10).Activated:Connect(function() -- Line: 569  -  Edit
-  02:26:48.349  L1025 [:Connect(]:     Kit.Hit(iv_mpass.btn, 10).Activated:Connect(function() -- Line: 569  -  Edit
-  02:26:48.349  L1085 [:Connect(function]:         v.Activated:Connect(function() -- Line: 616  -  Edit
-  02:26:48.349  L1085 [:Connect(]:         v.Activated:Connect(function() -- Line: 616  -  Edit
-  02:26:48.349  L1124 [:Connect(function]:             u143.Activated:Connect(function() -- Line: 652  -  Edit
-  02:26:48.349  L1124 [:Connect(]:             u143.Activated:Connect(function() -- Line: 652  -  Edit
-  02:26:48.349  L1203 [:Connect(function]:     LOCAL_PLAYER:GetAttributeChangedSignal("ActiveMount"):Connect(function() -- Line: 701  -  Edit
-  02:26:48.349  L1203 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("ActiveMount"):Connect(function() -- Line: 701  -  Edit
-  02:26:48.349  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Vip  -  Edit
-  02:26:48.349  CLASS: ModuleScript  -  Edit
-  02:26:48.349  L353 [:Connect(function]:         v51[1].Activated:Connect(function() -- Line: 302  -  Edit
-  02:26:48.349  L353 [:Connect(]:         v51[1].Activated:Connect(function() -- Line: 302  -  Edit
-  02:26:48.349  L361 [:Connect(function]:         v51[2].Activated:Connect(function() -- Line: 305  -  Edit
-  02:26:48.349  L361 [:Connect(]:         v51[2].Activated:Connect(function() -- Line: 305  -  Edit
-  02:26:48.349  L408 [:Connect(]:     PLAYERS.PlayerAdded:Connect(RefreshOpen);  -  Edit
-  02:26:48.349  L409 [:Connect(function]:     PLAYERS.PlayerRemoving:Connect(function(p54) -- Line: 347  -  Edit
-  02:26:48.349  L409 [:Connect(]:     PLAYERS.PlayerRemoving:Connect(function(p54) -- Line: 347  -  Edit
-  02:26:48.349  L415 [:Connect(function]:     LOCAL_PLAYER:GetAttributeChangedSignal("VipServerOwner"):Connect(function() -- Line: 353  -  Edit
-  02:26:48.349  L415 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("VipServerOwner"):Connect(function() -- Line: 353  -  Edit
-  02:26:48.349  L421 [:Connect(function]:     REPLICATED_STORAGE:GetAttributeChangedSignal("World"):Connect(function() -- Line: 358  -  Edit
-  02:26:48.349  L421 [:Connect(]:     REPLICATED_STORAGE:GetAttributeChangedSignal("World"):Connect(function() -- Line: 358  -  Edit
-  02:26:48.350  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Tutorials  -  Edit
-  02:26:48.350  CLASS: ModuleScript  -  Edit
-  02:26:48.350  L501 [:Connect(function]:                     v64.Activated:Connect(function() -- Line: 541  -  Edit
-  02:26:48.350  L501 [:Connect(]:                     v64.Activated:Connect(function() -- Line: 541  -  Edit
-  02:26:48.350  L589 [:Connect(function]:         u76.tu_step_act.btn.Activated:Connect(function() -- Line: 608  -  Edit
-  02:26:48.350  L589 [:Connect(]:         u76.tu_step_act.btn.Activated:Connect(function() -- Line: 608  -  Edit
-  02:26:48.351  L1010 [:Connect(function]:         v.Activated:Connect(function() -- Line: 811  -  Edit
-  02:26:48.351  L1010 [:Connect(]:         v.Activated:Connect(function() -- Line: 811  -  Edit
-  02:26:48.351  L1158 [:Connect(function]:         v.Activated:Connect(function() -- Line: 897  -  Edit
-  02:26:48.351  L1158 [:Connect(]:         v.Activated:Connect(function() -- Line: 897  -  Edit
-  02:26:48.351  L1699 [:Connect(function]:     VideoFrame.DidLoop:Connect(function() -- Line: 1214  -  Edit
-  02:26:48.351  L1699 [:Connect(]:     VideoFrame.DidLoop:Connect(function() -- Line: 1214  -  Edit
-  02:26:48.351  L1712 [:Connect(function]:     window:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1222  -  Edit
-  02:26:48.351  L1712 [:Connect(]:     window:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 1222  -  Edit
-  02:26:48.351  L1768 [:Connect(]:     tu_info.btn.Activated:Connect(Back);  -  Edit
-  02:26:48.351  L1771 [:Connect(]:     btn_x.Activated:Connect(Back);  -  Edit
-  02:26:48.352  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Teams  -  Edit
-  02:26:48.352  CLASS: ModuleScript  -  Edit
-  02:26:48.352  L1961 [:Connect(function]:         u254.Activated:Connect(function() -- Line: 1077  -  Edit
-  02:26:48.352  L1961 [:Connect(]:         u254.Activated:Connect(function() -- Line: 1077  -  Edit
-  02:26:48.352  L1999 [:Connect(function]:         tm_up.Activated:Connect(function() -- Line: 1090  -  Edit
-  02:26:48.352  L1999 [:Connect(]:         tm_up.Activated:Connect(function() -- Line: 1090  -  Edit
-  02:26:48.352  L2003 [:Connect(function]:         tm_down.Activated:Connect(function() -- Line: 1093  -  Edit
-  02:26:48.352  L2003 [:Connect(]:         tm_down.Activated:Connect(function() -- Line: 1093  -  Edit
-  02:26:48.352  L2018 [:Connect(]:     btn.Activated:Connect(OnNewButton);  -  Edit
-  02:26:48.352  L2020 [:Connect(function]:     code_in:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 1111  -  Edit
-  02:26:48.352  L2020 [:Connect(]:     code_in:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 1111  -  Edit
-  02:26:48.352  L2029 [:Connect(function]:     code_in.FocusLost:Connect(function(p255) -- Line: 1117  -  Edit
-  02:26:48.352  L2029 [:Connect(]:     code_in.FocusLost:Connect(function(p255) -- Line: 1117  -  Edit
-  02:26:48.352  L2035 [:Connect(]:     p249.tm_new.imp.Activated:Connect(Import);  -  Edit
-  02:26:48.352  L2123 [:Connect(function]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 1190  -  Edit
-  02:26:48.352  L2123 [:Connect(]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 1190  -  Edit
-  02:26:48.352  L2137 [:Connect(function]:     TextBox.FocusLost:Connect(function() -- Line: 1195  -  Edit
-  02:26:48.352  L2137 [:Connect(]:     TextBox.FocusLost:Connect(function() -- Line: 1195  -  Edit
-  02:26:48.352  L2163 [:Connect(]:     tm_key.btn.Activated:Connect(OnKeyButton);  -  Edit
-  02:26:48.352  L2195 [:Connect(function]:         v280.Activated:Connect(function() -- Line: 1238  -  Edit
-  02:26:48.352  L2195 [:Connect(]:         v280.Activated:Connect(function() -- Line: 1238  -  Edit
-  02:26:48.353  L2449 [:Connect(function]:         v316.btn.Activated:Connect(function() -- Line: 1417  -  Edit
-  02:26:48.353  L2449 [:Connect(]:         v316.btn.Activated:Connect(function() -- Line: 1417  -  Edit
-  02:26:48.353  L2521 [:Connect(function]:     tm_opt.Activated:Connect(function() -- Line: 1453  -  Edit
-  02:26:48.353  L2521 [:Connect(]:     tm_opt.Activated:Connect(function() -- Line: 1453  -  Edit
-  02:26:48.353  L2598 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("TeamWorn"):Connect(RefreshSoon);  -  Edit
-  02:26:48.353  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.State  -  Edit
-  02:26:48.353  CLASS: ModuleScript  -  Edit
-  02:26:48.354  L1564 [:Connect(function]: v1:Connect(function(p190) -- Line: 978  -  Edit
-  02:26:48.354  L1564 [:Connect(]: v1:Connect(function(p190) -- Line: 978  -  Edit
-  02:26:48.354  L1582 [:Connect(function]: PLAYERS.PlayerAdded:Connect(function() -- Line: 988  -  Edit
-  02:26:48.354  L1582 [:Connect(]: PLAYERS.PlayerAdded:Connect(function() -- Line: 988  -  Edit
-  02:26:48.354  L1586 [:Connect(function]: PLAYERS.PlayerRemoving:Connect(function() -- Line: 991  -  Edit
-  02:26:48.354  L1586 [:Connect(]: PLAYERS.PlayerRemoving:Connect(function() -- Line: 991  -  Edit
-  02:26:48.354  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Shared  -  Edit
-  02:26:48.354  CLASS: ModuleScript  -  Edit
-  02:26:48.354  L313 [:Connect(function]:             v37.Activated:Connect(function() -- Line: 261  -  Edit
-  02:26:48.354  L313 [:Connect(]:             v37.Activated:Connect(function() -- Line: 261  -  Edit
-  02:26:48.354  L411 [:Connect(function]:             v50.Activated:Connect(function() -- Line: 336  -  Edit
-  02:26:48.354  L411 [:Connect(]:             v50.Activated:Connect(function() -- Line: 336  -  Edit
-  02:26:48.354  L931 [:Connect(function]:         u160.Activated:Connect(function() -- Line: 761  -  Edit
-  02:26:48.354  L931 [:Connect(]:         u160.Activated:Connect(function() -- Line: 761  -  Edit
-  02:26:48.355  L1027 [:Connect(function]:     TextButton.Activated:Connect(function() -- Line: 857  -  Edit
-  02:26:48.355  L1027 [:Connect(]:     TextButton.Activated:Connect(function() -- Line: 857  -  Edit
-  02:26:48.355  L1031 [:Connect(function]:     v174.Activated:Connect(function() -- Line: 860  -  Edit
-  02:26:48.355  L1031 [:Connect(]:     v174.Activated:Connect(function() -- Line: 860  -  Edit
-  02:26:48.355  L1079 [:Connect(function]:     Kit.Hit(u189, u189.ZIndex + 2).Activated:Connect(function() -- Line: 907  -  Edit
-  02:26:48.355  L1079 [:Connect(]:     Kit.Hit(u189, u189.ZIndex + 2).Activated:Connect(function() -- Line: 907  -  Edit
-  02:26:48.355  L1246 [:Connect(function]:     u204:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 1012  -  Edit
-  02:26:48.355  L1246 [:Connect(]:     u204:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 1012  -  Edit
-  02:26:48.355  L1256 [:Connect(function]:     v205.Activated:Connect(function() -- Line: 1020  -  Edit
-  02:26:48.355  L1256 [:Connect(]:     v205.Activated:Connect(function() -- Line: 1020  -  Edit
-  02:26:48.355  L1335 [:Connect(function]:     u204.FocusLost:Connect(function(p215) -- Line: 1054  -  Edit
-  02:26:48.355  L1335 [:Connect(]:     u204.FocusLost:Connect(function(p215) -- Line: 1054  -  Edit
-  02:26:48.355  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Hall  -  Edit
-  02:26:48.355  CLASS: ModuleScript  -  Edit
-  02:26:48.355  L757 [:Connect(function]:     u98:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 530  -  Edit
-  02:26:48.355  L757 [:Connect(]:     u98:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 530  -  Edit
-  02:26:48.355  L1088 [:Connect(]:     u5.Chat.Box:GetPropertyChangedSignal("Text"):Connect(UpdateCounter);  -  Edit
-  02:26:48.355  L1089 [:Connect(function]:     u5.Chat.Box.FocusLost:Connect(function(p151) -- Line: 776  -  Edit
-  02:26:48.355  L1089 [:Connect(]:     u5.Chat.Box.FocusLost:Connect(function(p151) -- Line: 776  -  Edit
-  02:26:48.356  L1095 [:Connect(]:     u5.Chat.Send.Activated:Connect(SendChat);  -  Edit
-  02:26:48.356  L1125 [:Connect(function]:     u5.Chat.Quick.Activated:Connect(function() -- Line: 806  -  Edit
-  02:26:48.356  L1125 [:Connect(]:     u5.Chat.Quick.Activated:Connect(function() -- Line: 806  -  Edit
-  02:26:48.356  L1135 [:Connect(]:     v143[1].Activated:Connect(u152.Open);  -  Edit
-  02:26:48.356  L1136 [:Connect(function]:     v143[2].Activated:Connect(function() -- Line: 815  -  Edit
-  02:26:48.356  L1136 [:Connect(]:     v143[2].Activated:Connect(function() -- Line: 815  -  Edit
-  02:26:48.356  L1146 [:Connect(]:     v143[3].Activated:Connect(v155);  -  Edit
-  02:26:48.356  L1147 [:Connect(function]:     u5.Wall.Button.Activated:Connect(function() -- Line: 823  -  Edit
-  02:26:48.356  L1147 [:Connect(]:     u5.Wall.Button.Activated:Connect(function() -- Line: 823  -  Edit
-  02:26:48.356  L1157 [:Connect(function]:     u5.Goal.Button.Activated:Connect(function() -- Line: 830  -  Edit
-  02:26:48.356  L1157 [:Connect(]:     u5.Goal.Button.Activated:Connect(function() -- Line: 830  -  Edit
-  02:26:48.356  L1167 [:Connect(function]:     gd_card.gd_rankline.Activated:Connect(function() -- Line: 837  -  Edit
-  02:26:48.356  L1167 [:Connect(]:     gd_card.gd_rankline.Activated:Connect(function() -- Line: 837  -  Edit
-  02:26:48.356  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Members  -  Edit
-  02:26:48.356  CLASS: ModuleScript  -  Edit
-  02:26:48.356  L483 [:Connect(function]:     u73.Activated:Connect(function() -- Line: 370  -  Edit
-  02:26:48.356  L483 [:Connect(]:     u73.Activated:Connect(function() -- Line: 370  -  Edit
-  02:26:48.356  L789 [:Connect(function]:             v122.Activated:Connect(function() -- Line: 586  -  Edit
-  02:26:48.356  L789 [:Connect(]:             v122.Activated:Connect(function() -- Line: 586  -  Edit
-  02:26:48.356  L822 [:Connect(function]:         gd_msearch:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 602  -  Edit
-  02:26:48.356  L822 [:Connect(]:         gd_msearch:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 602  -  Edit
-  02:26:48.356  L863 [:Connect(function]:     u5.Invite.Activated:Connect(function() -- Line: 624  -  Edit
-  02:26:48.356  L863 [:Connect(]:     u5.Invite.Activated:Connect(function() -- Line: 624  -  Edit
-  02:26:48.357  L943 [:Connect(function]:         v134[1].Activated:Connect(function() -- Line: 697  -  Edit
-  02:26:48.357  L943 [:Connect(]:         v134[1].Activated:Connect(function() -- Line: 697  -  Edit
-  02:26:48.357  L951 [:Connect(function]:         v134[2].Activated:Connect(function() -- Line: 703  -  Edit
-  02:26:48.357  L951 [:Connect(]:         v134[2].Activated:Connect(function() -- Line: 703  -  Edit
-  02:26:48.357  L959 [:Connect(function]:         v134[3].Activated:Connect(function() -- Line: 709  -  Edit
-  02:26:48.357  L959 [:Connect(]:         v134[3].Activated:Connect(function() -- Line: 709  -  Edit
-  02:26:48.357  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Upgrades  -  Edit
-  02:26:48.357  CLASS: ModuleScript  -  Edit
-  02:26:48.357  L366 [:Connect(function]:         v58[1].Activated:Connect(function() -- Line: 264  -  Edit
-  02:26:48.357  L366 [:Connect(]:         v58[1].Activated:Connect(function() -- Line: 264  -  Edit
-  02:26:48.357  L370 [:Connect(function]:         v58[2].Activated:Connect(function() -- Line: 267  -  Edit
-  02:26:48.357  L370 [:Connect(]:         v58[2].Activated:Connect(function() -- Line: 267  -  Edit
-  02:26:48.357  L379 [:Connect(function]:         v59[2].Activated:Connect(function() -- Line: 275  -  Edit
-  02:26:48.357  L379 [:Connect(]:         v59[2].Activated:Connect(function() -- Line: 275  -  Edit
-  02:26:48.357  L386 [:Connect(function]:         v59[3].Activated:Connect(function() -- Line: 280  -  Edit
-  02:26:48.357  L386 [:Connect(]:         v59[3].Activated:Connect(function() -- Line: 280  -  Edit
-  02:26:48.357  L398 [:Connect(]:     gd_uh.btn.Activated:Connect(u2.Donate.Open);  -  Edit
-  02:26:48.357  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Colors  -  Edit
-  02:26:48.357  CLASS: ModuleScript  -  Edit
-  02:26:48.357  L288 [:Connect(function]:         u36.btn.Activated:Connect(function() -- Line: 193  -  Edit
-  02:26:48.357  L288 [:Connect(]:         u36.btn.Activated:Connect(function() -- Line: 193  -  Edit
-  02:26:48.357  L316 [:Connect(function]:         u36.gd_cbuy.Activated:Connect(function() -- Line: 196  -  Edit
-  02:26:48.357  L316 [:Connect(]:         u36.gd_cbuy.Activated:Connect(function() -- Line: 196  -  Edit
-  02:26:48.357  L325 [:Connect(function]:         v39[1].Activated:Connect(function() -- Line: 204  -  Edit
-  02:26:48.357  L325 [:Connect(]:         v39[1].Activated:Connect(function() -- Line: 204  -  Edit
-  02:26:48.357  L332 [:Connect(function]:         v39[3].Activated:Connect(function() -- Line: 209  -  Edit
-  02:26:48.357  L332 [:Connect(]:         v39[3].Activated:Connect(function() -- Line: 209  -  Edit
-  02:26:48.358  L344 [:Connect(]:     gd_uh.btn.Activated:Connect(u2.Donate.Open);  -  Edit
-  02:26:48.358  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Ranking  -  Edit
-  02:26:48.358  CLASS: ModuleScript  -  Edit
-  02:26:48.358  L530 [:Connect(function]:         NUI_Join.Activated:Connect(function() -- Line: 382  -  Edit
-  02:26:48.358  L530 [:Connect(]:         NUI_Join.Activated:Connect(function() -- Line: 382  -  Edit
-  02:26:48.358  L900 [:Connect(function]:         u7.PeriodButtons[i].Activated:Connect(function() -- Line: 631  -  Edit
-  02:26:48.358  L900 [:Connect(]:         u7.PeriodButtons[i].Activated:Connect(function() -- Line: 631  -  Edit
-  02:26:48.358  L922 [:Connect(function]:         v.Activated:Connect(function() -- Line: 636  -  Edit
-  02:26:48.358  L922 [:Connect(]:         v.Activated:Connect(function() -- Line: 636  -  Edit
-  02:26:48.358  L990 [:Connect(]:                 v136.ChildAdded:Connect(RefreshSoon);  -  Edit
-  02:26:48.358  L991 [:Connect(]:                 v136.ChildRemoved:Connect(RefreshSoon);  -  Edit
-  02:26:48.358  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Join  -  Edit
-  02:26:48.358  CLASS: ModuleScript  -  Edit
-  02:26:48.359  L354 [:Connect(]:         v46:GetPropertyChangedSignal("Text"):Connect(RefreshForm);  -  Edit
-  02:26:48.359  L372 [:Connect(]:     gd_create_foot.btn.Activated:Connect(Create);  -  Edit
-  02:26:48.359  L424 [:Connect(function]:     gd_join_r.gd_perks.gd_perk_foot.btn.Activated:Connect(function() -- Line: 309  -  Edit
-  02:26:48.359  L424 [:Connect(]:     gd_join_r.gd_perks.gd_perk_foot.btn.Activated:Connect(function() -- Line: 309  -  Edit
-  02:26:48.359  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Milestones  -  Edit
-  02:26:48.359  CLASS: ModuleScript  -  Edit
-  02:26:48.359  L424 [:Connect(function]:         u57.gd_uc_side.gd_uc_buy.btn.Activated:Connect(function() -- Line: 273  -  Edit
-  02:26:48.359  L424 [:Connect(]:         u57.gd_uc_side.gd_uc_buy.btn.Activated:Connect(function() -- Line: 273  -  Edit
-  02:26:48.359  L433 [:Connect(function]:         v58[1].Activated:Connect(function() -- Line: 281  -  Edit
-  02:26:48.359  L433 [:Connect(]:         v58[1].Activated:Connect(function() -- Line: 281  -  Edit
-  02:26:48.359  L440 [:Connect(function]:         v58[2].Activated:Connect(function() -- Line: 286  -  Edit
-  02:26:48.359  L440 [:Connect(]:         v58[2].Activated:Connect(function() -- Line: 286  -  Edit
-  02:26:48.359  L452 [:Connect(]:     gd_uh.btn.Activated:Connect(u2.Donate.Open);  -  Edit
-  02:26:48.359  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Requests  -  Edit
-  02:26:48.359  CLASS: ModuleScript  -  Edit
-  02:26:48.359  L324 [:Connect(function]:     u2.NameBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 270  -  Edit
-  02:26:48.359  L324 [:Connect(]:     u2.NameBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 270  -  Edit
-  02:26:48.359  L338 [:Connect(function]:     u2.NameBox.FocusLost:Connect(function(p39) -- Line: 275  -  Edit
-  02:26:48.359  L338 [:Connect(]:     u2.NameBox.FocusLost:Connect(function(p39) -- Line: 275  -  Edit
-  02:26:48.359  L344 [:Connect(]:     u2.InviteBar.btn.Activated:Connect(InviteByName);  -  Edit
-  02:26:48.359  L390 [:Connect(function]:         v45[1].Activated:Connect(function() -- Line: 313  -  Edit
-  02:26:48.359  L390 [:Connect(]:         v45[1].Activated:Connect(function() -- Line: 313  -  Edit
-  02:26:48.359  L401 [:Connect(function]:         v45[2].Activated:Connect(function() -- Line: 319  -  Edit
-  02:26:48.359  L401 [:Connect(]:         v45[2].Activated:Connect(function() -- Line: 319  -  Edit
-  02:26:48.359  L416 [:Connect(function]:         u48.gd_qbtns.btn.Activated:Connect(function() -- Line: 327  -  Edit
-  02:26:48.360  L416 [:Connect(]:         u48.gd_qbtns.btn.Activated:Connect(function() -- Line: 327  -  Edit
-  02:26:48.360  L430 [:Connect(function]:         u50.gd_qbtns.btn.Activated:Connect(function() -- Line: 335  -  Edit
-  02:26:48.360  L430 [:Connect(]:         u50.gd_qbtns.btn.Activated:Connect(function() -- Line: 335  -  Edit
-  02:26:48.360  L464 [:Connect(function]:     PLAYERS.PlayerAdded:Connect(function() -- Line: 357  -  Edit
-  02:26:48.360  L464 [:Connect(]:     PLAYERS.PlayerAdded:Connect(function() -- Line: 357  -  Edit
-  02:26:48.360  L468 [:Connect(function]:     PLAYERS.PlayerRemoving:Connect(function() -- Line: 360  -  Edit
-  02:26:48.360  L468 [:Connect(]:     PLAYERS.PlayerRemoving:Connect(function() -- Line: 360  -  Edit
-  02:26:48.360  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Settings  -  Edit
-  02:26:48.360  CLASS: ModuleScript  -  Edit
-  02:26:48.360  L353 [:Connect(function]:         v.Activated:Connect(function() -- Line: 275  -  Edit
-  02:26:48.360  L353 [:Connect(]:         v.Activated:Connect(function() -- Line: 275  -  Edit
-  02:26:48.360  L367 [:Connect(function]:     u5.RankDown.Activated:Connect(function() -- Line: 287  -  Edit
-  02:26:48.360  L367 [:Connect(]:     u5.RankDown.Activated:Connect(function() -- Line: 287  -  Edit
-  02:26:48.360  L371 [:Connect(function]:     u5.RankUp.Activated:Connect(function() -- Line: 290  -  Edit
-  02:26:48.360  L371 [:Connect(]:     u5.RankUp.Activated:Connect(function() -- Line: 290  -  Edit
-  02:26:48.360  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Log  -  Edit
-  02:26:48.360  CLASS: ModuleScript  -  Edit
-  02:26:48.360  L556 [:Connect(function]:     u8.Prev.Activated:Connect(function() -- Line: 329  -  Edit
-  02:26:48.361  L556 [:Connect(]:     u8.Prev.Activated:Connect(function() -- Line: 329  -  Edit
-  02:26:48.361  L569 [:Connect(function]:     u8.Next.Activated:Connect(function() -- Line: 332  -  Edit
-  02:26:48.361  L569 [:Connect(]:     u8.Next.Activated:Connect(function() -- Line: 332  -  Edit
-  02:26:48.361  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Search  -  Edit
-  02:26:48.361  CLASS: ModuleScript  -  Edit
-  02:26:48.361  L323 [:Connect(function]:     u5.Box:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 246  -  Edit
-  02:26:48.361  L323 [:Connect(]:     u5.Box:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 246  -  Edit
-  02:26:48.361  L338 [:Connect(function]:     u5.Box.FocusLost:Connect(function(p48) -- Line: 256  -  Edit
-  02:26:48.361  L338 [:Connect(]:     u5.Box.FocusLost:Connect(function(p48) -- Line: 256  -  Edit
-  02:26:48.361  L345 [:Connect(]:     gd_s_h.btn.Activated:Connect(RunSearch);  -  Edit
-  02:26:48.361  L350 [:Connect(function]:     gd_tog.Activated:Connect(function() -- Line: 266  -  Edit
-  02:26:48.361  L350 [:Connect(]:     gd_tog.Activated:Connect(function() -- Line: 266  -  Edit
-  02:26:48.361  L374 [:Connect(function]:     gd_s_foot.btn.Activated:Connect(function() -- Line: 288  -  Edit
-  02:26:48.361  L374 [:Connect(]:     gd_s_foot.btn.Activated:Connect(function() -- Line: 288  -  Edit
-  02:26:48.361  L433 [:Connect(function]:         u57.gd_gact.btn.Activated:Connect(function() -- Line: 320  -  Edit
-  02:26:48.361  L433 [:Connect(]:         u57.gd_gact.btn.Activated:Connect(function() -- Line: 320  -  Edit
-  02:26:48.361  L454 [:Connect(function]:         u59.btn.Activated:Connect(function() -- Line: 336  -  Edit
-  02:26:48.361  L454 [:Connect(]:         u59.btn.Activated:Connect(function() -- Line: 336  -  Edit
-  02:26:48.361  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Missions  -  Edit
-  02:26:48.361  CLASS: ModuleScript  -  Edit
-  02:26:48.361  L280 [:Connect(function]:         v40[2].Activated:Connect(function() -- Line: 212  -  Edit
-  02:26:48.361  L280 [:Connect(]:         v40[2].Activated:Connect(function() -- Line: 212  -  Edit
-  02:26:48.361  L286 [:Connect(function]:     gd_msh.btn.Activated:Connect(function() -- Line: 216  -  Edit
-  02:26:48.361  L286 [:Connect(]:     gd_msh.btn.Activated:Connect(function() -- Line: 216  -  Edit
-  02:26:48.361  L340 [:Connect(function]:         u46.gd_mc_b.btn.Activated:Connect(function() -- Line: 249  -  Edit
-  02:26:48.361  L340 [:Connect(]:         u46.gd_mc_b.btn.Activated:Connect(function() -- Line: 249  -  Edit
-  02:26:48.362  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.Boss  -  Edit
-  02:26:48.362  CLASS: ModuleScript  -  Edit
-  02:26:48.362  L451 [:Connect(function]:         v79[1].Activated:Connect(function() -- Line: 340  -  Edit
-  02:26:48.362  L451 [:Connect(]:         v79[1].Activated:Connect(function() -- Line: 340  -  Edit
-  02:26:48.362  L497 [:Connect(function]:         u84.gd_mc_b.btn.Activated:Connect(function() -- Line: 375  -  Edit
-  02:26:48.362  L497 [:Connect(]:         u84.gd_mc_b.btn.Activated:Connect(function() -- Line: 375  -  Edit
-  02:26:48.362  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Guilds.HallPanels  -  Edit
-  02:26:48.362  CLASS: ModuleScript  -  Edit
-  02:26:48.362  L53 [:Connect(function]:     u9:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 67  -  Edit
-  02:26:48.362  L53 [:Connect(]:     u9:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 67  -  Edit
-  02:26:48.362  L223 [:Connect(]:     u24:GetPropertyChangedSignal("Text"):Connect(Update);  -  Edit
-  02:26:48.362  L275 [:Connect(function]:     u24.FocusLost:Connect(function(p35) -- Line: 181  -  Edit
-  02:26:48.362  L275 [:Connect(]:     u24.FocusLost:Connect(function(p35) -- Line: 181  -  Edit
-  02:26:48.363  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Upgrades.Shared  -  Edit
-  02:26:48.363  CLASS: ModuleScript  -  Edit
-  02:26:48.363  L725 [:Connect(function]:     Kit.Hit(p102, 20).Activated:Connect(function() -- Line: 523  -  Edit
-  02:26:48.363  L725 [:Connect(]:     Kit.Hit(p102, 20).Activated:Connect(function() -- Line: 523  -  Edit
-  02:26:48.363  L998 [:Connect(function]:     TextButton.Activated:Connect(function() -- Line: 783  -  Edit
-  02:26:48.363  L998 [:Connect(]:     TextButton.Activated:Connect(function() -- Line: 783  -  Edit
-  02:26:48.363  L1002 [:Connect(function]:     v165.Activated:Connect(function() -- Line: 786  -  Edit
-  02:26:48.363  L1002 [:Connect(]:     v165.Activated:Connect(function() -- Line: 786  -  Edit
-  02:26:48.363  L1092 [:Connect(]:     Kit.Hit(v189, p187 + 2).Activated:Connect(p188);  -  Edit
-  02:26:48.364  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Upgrades.Enchanter  -  Edit
-  02:26:48.364  CLASS: ModuleScript  -  Edit
-  02:26:48.364  L954 [:Connect(function]:         v123.Activated:Connect(function() -- Line: 612  -  Edit
-  02:26:48.364  L954 [:Connect(]:         v123.Activated:Connect(function() -- Line: 612  -  Edit
-  02:26:48.364  L958 [:Connect(function]:         v125.Activated:Connect(function() -- Line: 615  -  Edit
-  02:26:48.364  L958 [:Connect(]:         v125.Activated:Connect(function() -- Line: 615  -  Edit
-  02:26:48.364  L979 [:Connect(function]:     v132.Activated:Connect(function() -- Line: 632  -  Edit
-  02:26:48.364  L979 [:Connect(]:     v132.Activated:Connect(function() -- Line: 632  -  Edit
-  02:26:48.364  L1216 [:Connect(]:     Kit.Hit(card, 30).Activated:Connect(OpenPicker);  -  Edit
-  02:26:48.364  L1217 [:Connect(]:     v160[1].Activated:Connect(OpenPicker);  -  Edit
-  02:26:48.364  L1218 [:Connect(]:     v160[2].Activated:Connect(Clear);  -  Edit
-  02:26:48.364  L1276 [:Connect(function]:         u167.ug_lock.Activated:Connect(function() -- Line: 808  -  Edit
-  02:26:48.364  L1276 [:Connect(]:         u167.ug_lock.Activated:Connect(function() -- Line: 808  -  Edit
-  02:26:48.364  L1290 [:Connect(]:         btn.Activated:Connect(OpenHelp);  -  Edit
-  02:26:48.364  L1293 [:Connect(]:     ug_erules.btn.Activated:Connect(OpenAuto);  -  Edit
-  02:26:48.364  L1373 [:Connect(function]:     v170[1].ug_paybox.price_btn.Activated:Connect(function() -- Line: 874  -  Edit
-  02:26:48.364  L1373 [:Connect(]:     v170[1].ug_paybox.price_btn.Activated:Connect(function() -- Line: 874  -  Edit
-  02:26:48.364  L1377 [:Connect(function]:     v170[2].ug_paybox.price_btn.Activated:Connect(function() -- Line: 877  -  Edit
-  02:26:48.364  L1377 [:Connect(]:     v170[2].ug_paybox.price_btn.Activated:Connect(function() -- Line: 877  -  Edit
-  02:26:48.364  L1383 [:Connect(]:     u1:Connect(OnEnchanted);  -  Edit
-  02:26:48.365  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Upgrades.WUpgrader  -  Edit
-  02:26:48.365  CLASS: ModuleScript  -  Edit
-  02:26:48.365  L652 [:Connect(function]:         Kit.Hit(v, 30).Activated:Connect(function() -- Line: 418  -  Edit
-  02:26:48.365  L652 [:Connect(]:         Kit.Hit(v, 30).Activated:Connect(function() -- Line: 418  -  Edit
-  02:26:48.365  L670 [:Connect(function]:     v112[1].Activated:Connect(function() -- Line: 434  -  Edit
-  02:26:48.365  L670 [:Connect(]:     v112[1].Activated:Connect(function() -- Line: 434  -  Edit
-  02:26:48.365  L682 [:Connect(]:     v112[2].Activated:Connect(Clear);  -  Edit
-  02:26:48.365  L683 [:Connect(function]:     v112[3].Activated:Connect(function() -- Line: 439  -  Edit
-  02:26:48.365  L683 [:Connect(]:     v112[3].Activated:Connect(function() -- Line: 439  -  Edit
-  02:26:48.365  L832 [:Connect(function]:         v.price_btn.Activated:Connect(function() -- Line: 537  -  Edit
-  02:26:48.365  L832 [:Connect(]:         v.price_btn.Activated:Connect(function() -- Line: 537  -  Edit
-  02:26:48.366  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Upgrades.RUpgrader  -  Edit
-  02:26:48.366  CLASS: ModuleScript  -  Edit
-  02:26:48.366  L1043 [:Connect(]:     Kit.Hit(ug_rbig, 30).Activated:Connect(OpenPicker);  -  Edit
-  02:26:48.366  L1044 [:Connect(]:     v153[1].Activated:Connect(OpenPicker);  -  Edit
-  02:26:48.366  L1045 [:Connect(function]:     v153[2].Activated:Connect(function() -- Line: 632  -  Edit
-  02:26:48.366  L1045 [:Connect(]:     v153[2].Activated:Connect(function() -- Line: 632  -  Edit
-  02:26:48.366  L1195 [:Connect(function]:     v168[1].price_btn.Activated:Connect(function() -- Line: 775  -  Edit
-  02:26:48.366  L1195 [:Connect(]:     v168[1].price_btn.Activated:Connect(function() -- Line: 775  -  Edit
-  02:26:48.366  L1199 [:Connect(function]:     v168[2].price_btn.Activated:Connect(function() -- Line: 778  -  Edit
-  02:26:48.366  L1199 [:Connect(]:     v168[2].price_btn.Activated:Connect(function() -- Line: 778  -  Edit
-  02:26:48.366  L1203 [:Connect(function]:     btn.Activated:Connect(function() -- Line: 781  -  Edit
-  02:26:48.366  L1203 [:Connect(]:     btn.Activated:Connect(function() -- Line: 781  -  Edit
-  02:26:48.366  L1209 [:Connect(function]:     GENERAL_EVENT:Connect(function(p174) -- Line: 788  -  Edit
-  02:26:48.366  L1209 [:Connect(]:     GENERAL_EVENT:Connect(function(p174) -- Line: 788  -  Edit
-  02:26:48.368  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Upgrades.WeaponStats  -  Edit
-  02:26:48.368  CLASS: ModuleScript  -  Edit
-  02:26:48.368  L505 [:Connect(function]:         u91.Activated:Connect(function() -- Line: 362  -  Edit
-  02:26:48.368  L505 [:Connect(]:         u91.Activated:Connect(function() -- Line: 362  -  Edit
-  02:26:48.368  L1332 [:Connect(function]:     v216.Activated:Connect(function() -- Line: 868  -  Edit
-  02:26:48.368  L1332 [:Connect(]:     v216.Activated:Connect(function() -- Line: 868  -  Edit
-  02:26:48.368  L1348 [:Connect(function]:     v217.Activated:Connect(function() -- Line: 875  -  Edit
-  02:26:48.368  L1348 [:Connect(]:     v217.Activated:Connect(function() -- Line: 875  -  Edit
-  02:26:48.368  L2884 [:Connect(function]:     v431.Activated:Connect(function() -- Line: 1682  -  Edit
-  02:26:48.368  L2884 [:Connect(]:     v431.Activated:Connect(function() -- Line: 1682  -  Edit
-  02:26:48.368  L2891 [:Connect(function]:     v429.btn.Activated:Connect(function() -- Line: 1685  -  Edit
-  02:26:48.368  L2891 [:Connect(]:     v429.btn.Activated:Connect(function() -- Line: 1685  -  Edit
-  02:26:48.368  L3029 [:Connect(function]:     ug_lvrank.btn.Activated:Connect(function() -- Line: 1755  -  Edit
-  02:26:48.368  L3029 [:Connect(]:     ug_lvrank.btn.Activated:Connect(function() -- Line: 1755  -  Edit
-  02:26:48.368  L3035 [:Connect(function]:         v.price_btn.Activated:Connect(function() -- Line: 1759  -  Edit
-  02:26:48.368  L3035 [:Connect(]:         v.price_btn.Activated:Connect(function() -- Line: 1759  -  Edit
-  02:26:48.368  L3155 [:Connect(function]:     v458.Next.btn.Activated:Connect(function() -- Line: 1865  -  Edit
-  02:26:48.368  L3155 [:Connect(]:     v458.Next.btn.Activated:Connect(function() -- Line: 1865  -  Edit
-  02:26:48.368  L3360 [:Connect(function]:         u477.Activated:Connect(function() -- Line: 2031  -  Edit
-  02:26:48.368  L3360 [:Connect(]:         u477.Activated:Connect(function() -- Line: 2031  -  Edit
-  02:26:48.368  L3372 [:Connect(function]:     ug_art_cur.btn.Activated:Connect(function() -- Line: 2040  -  Edit
-  02:26:48.368  L3372 [:Connect(]:     ug_art_cur.btn.Activated:Connect(function() -- Line: 2040  -  Edit
-  02:26:48.368  L3431 [:Connect(function]:     v476.Tip.Button.Activated:Connect(function() -- Line: 2046  -  Edit
-  02:26:48.368  L3431 [:Connect(]:     v476.Tip.Button.Activated:Connect(function() -- Line: 2046  -  Edit
-  02:26:48.368  L3546 [:Connect(function]:         v.Activated:Connect(function() -- Line: 2130  -  Edit
-  02:26:48.368  L3546 [:Connect(]:         v.Activated:Connect(function() -- Line: 2130  -  Edit
-  02:26:48.368  L3568 [:Connect(function]:         u493.Activated:Connect(function() -- Line: 2146  -  Edit
-  02:26:48.368  L3568 [:Connect(]:         u493.Activated:Connect(function() -- Line: 2146  -  Edit
-  02:26:48.368  L3580 [:Connect(function]:     ug_art_cur.btn.Activated:Connect(function() -- Line: 2155  -  Edit
-  02:26:48.368  L3580 [:Connect(]:     ug_art_cur.btn.Activated:Connect(function() -- Line: 2155  -  Edit
-  02:26:48.368  L3584 [:Connect(function]:     u491.Tip.Button.Activated:Connect(function() -- Line: 2158  -  Edit
-  02:26:48.368  L3584 [:Connect(]:     u491.Tip.Button.Activated:Connect(function() -- Line: 2158  -  Edit
-  02:26:48.368  L3634 [:Connect(function]: GENERAL_EVENT:Connect(function(u499) -- Line: 2191  -  Edit
-  02:26:48.368  L3634 [:Connect(]: GENERAL_EVENT:Connect(function(u499) -- Line: 2191  -  Edit
-  02:26:48.369  L3658 [:Connect(]: Common.LOCAL_PLAYER:GetAttributeChangedSignal("PaidRandom"):Connect(u418);  -  Edit
-  02:26:48.370  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Pass.Levels  -  Edit
-  02:26:48.370  CLASS: ModuleScript  -  Edit
-  02:26:48.370  L779 [:Connect(function]:     u133.MouseButton1Down:Connect(function() -- Line: 505  -  Edit
-  02:26:48.370  L779 [:Connect(]:     u133.MouseButton1Down:Connect(function() -- Line: 505  -  Edit
-  02:26:48.370  L783 [:Connect(function]:     u133.Activated:Connect(function(p136) -- Line: 508  -  Edit
-  02:26:48.370  L783 [:Connect(]:     u133.Activated:Connect(function(p136) -- Line: 508  -  Edit
-  02:26:48.370  L1282 [:Connect(function]:     ScrollingFrame:GetPropertyChangedSignal("CanvasPosition"):Connect(function() -- Line: 823  -  Edit
-  02:26:48.370  L1282 [:Connect(]:     ScrollingFrame:GetPropertyChangedSignal("CanvasPosition"):Connect(function() -- Line: 823  -  Edit
-  02:26:48.370  L1330 [:Connect(function]:             v.Activated:Connect(function() -- Line: 865  -  Edit
-  02:26:48.370  L1330 [:Connect(]:             v.Activated:Connect(function() -- Line: 865  -  Edit
-  02:26:48.370  L1353 [:Connect(function]:         v.Activated:Connect(function() -- Line: 878  -  Edit
-  02:26:48.370  L1353 [:Connect(]:         v.Activated:Connect(function() -- Line: 878  -  Edit
-  02:26:48.370  L1395 [:Connect(]:     u7.PremBtn.Activated:Connect(BuyPremium);  -  Edit
-  02:26:48.370  L1435 [:Connect(function]:             u206.Button.Activated:Connect(function() -- Line: 944  -  Edit
-  02:26:48.370  L1435 [:Connect(]:             u206.Button.Activated:Connect(function() -- Line: 944  -  Edit
-  02:26:48.370  L1507 [:Connect(function]:         Kit.Hit(u213, 5).Activated:Connect(function() -- Line: 986  -  Edit
-  02:26:48.370  L1507 [:Connect(]:         Kit.Hit(u213, 5).Activated:Connect(function() -- Line: 986  -  Edit
-  02:26:48.370  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Pass.Exclusives  -  Edit
-  02:26:48.370  CLASS: ModuleScript  -  Edit
-  02:26:48.370  L317 [:Connect(function]:         Kit.Hit(v, 20).Activated:Connect(function() -- Line: 228  -  Edit
-  02:26:48.370  L317 [:Connect(]:         Kit.Hit(v, 20).Activated:Connect(function() -- Line: 228  -  Edit
-  02:26:48.371  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Event.Shared  -  Edit
-  02:26:48.371  CLASS: ModuleScript  -  Edit
-  02:26:48.371  L620 [:Connect(]:         Common.REPLICATED_STORAGE:GetAttributeChangedSignal(v):Connect(u7.RefreshBadges);  -  Edit
-  02:26:48.371  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Event.Road  -  Edit
-  02:26:48.371  CLASS: ModuleScript  -  Edit
-  02:26:48.371  L778 [:Connect(function]:         v.Activated:Connect(function() -- Line: 542  -  Edit
-  02:26:48.371  L778 [:Connect(]:         v.Activated:Connect(function() -- Line: 542  -  Edit
-  02:26:48.371  L790 [:Connect(]:     p97.btn.Activated:Connect(ClaimAll);  -  Edit
-  02:26:48.371  L815 [:Connect(]:     v107.Activated:Connect(ClaimAll);  -  Edit
-  02:26:48.371  L932 [:Connect(function]:         slot.Activated:Connect(function() -- Line: 679  -  Edit
-  02:26:48.372  L932 [:Connect(]:         slot.Activated:Connect(function() -- Line: 679  -  Edit
-  02:26:48.372  L936 [:Connect(function]:         v125.Button.Activated:Connect(function() -- Line: 682  -  Edit
-  02:26:48.372  L936 [:Connect(]:         v125.Button.Activated:Connect(function() -- Line: 682  -  Edit
-  02:26:48.372  L977 [:Connect(function]:     v127.Activated:Connect(function() -- Line: 718  -  Edit
-  02:26:48.372  L977 [:Connect(]:     v127.Activated:Connect(function() -- Line: 718  -  Edit
-  02:26:48.372  L989 [:Connect(function]:     Kit.Hit(card, 1).Activated:Connect(function() -- Line: 728  -  Edit
-  02:26:48.372  L989 [:Connect(]:     Kit.Hit(card, 1).Activated:Connect(function() -- Line: 728  -  Edit
-  02:26:48.372  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Event.Shop  -  Edit
-  02:26:48.372  CLASS: ModuleScript  -  Edit
-  02:26:48.372  L522 [:Connect(function]:         u77.price_btn.Activated:Connect(function() -- Line: 387  -  Edit
-  02:26:48.372  L522 [:Connect(]:         u77.price_btn.Activated:Connect(function() -- Line: 387  -  Edit
-  02:26:48.372  L536 [:Connect(function]:         Kit.Hit(u77.card, 1).Activated:Connect(function() -- Line: 393  -  Edit
-  02:26:48.372  L536 [:Connect(]:         Kit.Hit(u77.card, 1).Activated:Connect(function() -- Line: 393  -  Edit
-  02:26:48.373  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Event.Collection  -  Edit
-  02:26:48.373  CLASS: ModuleScript  -  Edit
-  02:26:48.373  L904 [:Connect(function]:                 v147.Activated:Connect(function() -- Line: 467  -  Edit
-  02:26:48.373  L904 [:Connect(]:                 v147.Activated:Connect(function() -- Line: 467  -  Edit
-  02:26:48.373  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Event.Schedule  -  Edit
-  02:26:48.373  CLASS: ModuleScript  -  Edit
-  02:26:48.373  L607 [:Connect(]:         u6 = RunService.RenderStepped:Connect(Animate);  -  Edit
-  02:26:48.373  L644 [:Connect(function]:     p102.MouseEnter:Connect(function() -- Line: 394  -  Edit
-  02:26:48.373  L644 [:Connect(]:     p102.MouseEnter:Connect(function() -- Line: 394  -  Edit
-  02:26:48.373  L658 [:Connect(function]:     p102.MouseLeave:Connect(function() -- Line: 402  -  Edit
-  02:26:48.373  L658 [:Connect(]:     p102.MouseLeave:Connect(function() -- Line: 402  -  Edit
-  02:26:48.373  L735 [:Connect(function]:         v107.code.Activated:Connect(function() -- Line: 455  -  Edit
-  02:26:48.373  L735 [:Connect(]:         v107.code.Activated:Connect(function() -- Line: 455  -  Edit
-  02:26:48.373  L813 [:Connect(]:         u6 = RunService.RenderStepped:Connect(Animate);  -  Edit
-  02:26:48.374  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Event.Cauldron  -  Edit
-  02:26:48.374  CLASS: ModuleScript  -  Edit
-  02:26:48.374  L660 [:Connect(]:     p105.btn.Activated:Connect(ClaimAll);  -  Edit
-  02:26:48.374  L685 [:Connect(]:     v107.Activated:Connect(ClaimAll);  -  Edit
-  02:26:48.374  L787 [:Connect(function]:         v123.Activated:Connect(function() -- Line: 583  -  Edit
-  02:26:48.374  L787 [:Connect(]:         v123.Activated:Connect(function() -- Line: 583  -  Edit
-  02:26:48.374  L796 [:Connect(function]:         Kit.Hit(card, 1).Activated:Connect(function() -- Line: 591  -  Edit
-  02:26:48.374  L796 [:Connect(]:         Kit.Hit(card, 1).Activated:Connect(function() -- Line: 591  -  Edit
-  02:26:48.374  L1001 [:Connect(]:         REPLICATED_STORAGE:GetAttributeChangedSignal(v):Connect(RefreshSoon);  -  Edit
-  02:26:48.375  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Skins.Shared  -  Edit
-  02:26:48.375  CLASS: ModuleScript  -  Edit
-  02:26:48.375  L470 [:Connect(function]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 327  -  Edit
-  02:26:48.375  L470 [:Connect(]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 327  -  Edit
-  02:26:48.375  L487 [:Connect(function]:         v.Activated:Connect(function() -- Line: 344  -  Edit
-  02:26:48.375  L487 [:Connect(]:         v.Activated:Connect(function() -- Line: 344  -  Edit
-  02:26:48.375  L829 [:Connect(]:         p125.ChildAdded:Connect(Changed);  -  Edit
-  02:26:48.375  L830 [:Connect(]:         p125.ChildRemoved:Connect(Changed);  -  Edit
-  02:26:48.375  L850 [:Connect(]:         Character.ChildAdded:Connect(Changed);  -  Edit
-  02:26:48.375  L851 [:Connect(]:         Character.ChildRemoved:Connect(Changed);  -  Edit
-  02:26:48.375  L854 [:Connect(]:     LOCAL_PLAYER.CharacterAdded:Connect(Watch);  -  Edit
-  02:26:48.376  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Skins.Picker  -  Edit
-  02:26:48.376  CLASS: ModuleScript  -  Edit
-  02:26:48.376  L429 [:Connect(function]:             u52.Activated:Connect(function() -- Line: 270  -  Edit
-  02:26:48.376  L429 [:Connect(]:             u52.Activated:Connect(function() -- Line: 270  -  Edit
-  02:26:48.376  L505 [:Connect(]:     u2.Foot.Main.Activated:Connect(OnMain);  -  Edit
-  02:26:48.376  L506 [:Connect(function]:     u2.Foot.Restore.Activated:Connect(function() -- Line: 332  -  Edit
-  02:26:48.376  L506 [:Connect(]:     u2.Foot.Restore.Activated:Connect(function() -- Line: 332  -  Edit
-  02:26:48.376  L551 [:Connect(]:     u2.Foot.Cancel.Activated:Connect(u1.Close);  -  Edit
-  02:26:48.376  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Skins.Pets  -  Edit
-  02:26:48.377  CLASS: ModuleScript  -  Edit
-  02:26:48.377  L650 [:Connect(function]:             u83.Activated:Connect(function() -- Line: 440  -  Edit
-  02:26:48.377  L650 [:Connect(]:             u83.Activated:Connect(function() -- Line: 440  -  Edit
-  02:26:48.377  L942 [:Connect(]:     sk_plate.Activated:Connect(SelectWorn);  -  Edit
-  02:26:48.377  L943 [:Connect(]:     sk_plate.slot.Activated:Connect(SelectWorn);  -  Edit
-  02:26:48.377  L949 [:Connect(]:     sk_more.btn.Activated:Connect(OpenBundles);  -  Edit
-  02:26:48.377  L1028 [:Connect(]:     v113[1].Activated:Connect(OnWear);  -  Edit
-  02:26:48.377  L1029 [:Connect(]:     v113[2].Activated:Connect(OnShadow);  -  Edit
-  02:26:48.377  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Skins.Weapons  -  Edit
-  02:26:48.377  CLASS: ModuleScript  -  Edit
-  02:26:48.377  L683 [:Connect(]:             u85.Activated:Connect(Pick);  -  Edit
-  02:26:48.377  L684 [:Connect(]:             u85.slot.Activated:Connect(Pick);  -  Edit
-  02:26:48.377  L914 [:Connect(]:     sk_plate.Activated:Connect(SelectWorn);  -  Edit
-  02:26:48.377  L915 [:Connect(]:     sk_plate.slot.Activated:Connect(SelectWorn);  -  Edit
-  02:26:48.377  L916 [:Connect(function]:     sk_more.btn.Activated:Connect(function() -- Line: 481  -  Edit
-  02:26:48.377  L916 [:Connect(]:     sk_more.btn.Activated:Connect(function() -- Line: 481  -  Edit
-  02:26:48.377  L964 [:Connect(]:     btn.Activated:Connect(OnButton);  -  Edit
-  02:26:48.378  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.ShadowUp.Shared  -  Edit
-  02:26:48.378  CLASS: ModuleScript  -  Edit
-  02:26:48.378  L851 [:Connect(function]:         TextButton.Activated:Connect(function() -- Line: 659  -  Edit
-  02:26:48.378  L851 [:Connect(]:         TextButton.Activated:Connect(function() -- Line: 659  -  Edit
-  02:26:48.379  L862 [:Connect(]:     Kit.Hit(p139, 20).Activated:Connect(p140);  -  Edit
-  02:26:48.379  L866 [:Connect(]:         btn_change.Activated:Connect(p140);  -  Edit
-  02:26:48.379  L875 [:Connect(function]:         btn_x.Activated:Connect(function() -- Line: 680  -  Edit
-  02:26:48.379  L875 [:Connect(]:         btn_x.Activated:Connect(function() -- Line: 680  -  Edit
-  02:26:48.379  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.ShadowUp.Stats  -  Edit
-  02:26:48.379  CLASS: ModuleScript  -  Edit
-  02:26:48.379  L901 [:Connect(]:     TextButton.Activated:Connect(HideConfirm);  -  Edit
-  02:26:48.379  L935 [:Connect(]:     v117.Activated:Connect(HideConfirm);  -  Edit
-  02:26:48.379  L936 [:Connect(function]:     v118.Activated:Connect(function() -- Line: 689  -  Edit
-  02:26:48.379  L936 [:Connect(]:     v118.Activated:Connect(function() -- Line: 689  -  Edit
-  02:26:48.379  L981 [:Connect(function]:             btn.Activated:Connect(function() -- Line: 727  -  Edit
-  02:26:48.379  L981 [:Connect(]:             btn.Activated:Connect(function() -- Line: 727  -  Edit
-  02:26:48.379  L1070 [:Connect(]:         v121.QueueBtn.Activated:Connect(OpenQueue);  -  Edit
-  02:26:48.380  L1075 [:Connect(function]:     v121.All.Activated:Connect(function() -- Line: 787  -  Edit
-  02:26:48.380  L1075 [:Connect(]:     v121.All.Activated:Connect(function() -- Line: 787  -  Edit
-  02:26:48.380  L1097 [:Connect(function]:     v121.AutoBtn.Activated:Connect(function() -- Line: 794  -  Edit
-  02:26:48.380  L1097 [:Connect(]:     v121.AutoBtn.Activated:Connect(function() -- Line: 794  -  Edit
-  02:26:48.380  L1307 [:Connect(]:     GENERAL_EVENT:Connect(OnServer);  -  Edit
-  02:26:48.380  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.ShadowUp.Infuse  -  Edit
-  02:26:48.380  CLASS: ModuleScript  -  Edit
-  02:26:48.380  L1189 [:Connect(function]:             v135.Activated:Connect(function() -- Line: 725  -  Edit
-  02:26:48.380  L1189 [:Connect(]:             v135.Activated:Connect(function() -- Line: 725  -  Edit
-  02:26:48.380  L1293 [:Connect(function]:     u11.TransferBtn.Activated:Connect(function() -- Line: 796  -  Edit
-  02:26:48.380  L1293 [:Connect(]:     u11.TransferBtn.Activated:Connect(function() -- Line: 796  -  Edit
-  02:26:48.380  L1323 [:Connect(function]:         v.Activated:Connect(function() -- Line: 823  -  Edit
-  02:26:48.380  L1323 [:Connect(]:         v.Activated:Connect(function() -- Line: 823  -  Edit
-  02:26:48.380  L1343 [:Connect(]:     GENERAL_EVENT:Connect(OnServer);  -  Edit
-  02:26:48.381  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.ShadowUp.Transfer  -  Edit
-  02:26:48.381  CLASS: ModuleScript  -  Edit
-  02:26:48.381  L493 [:Connect(function]:         Kit.Hit(v.Card, 20).Activated:Connect(function() -- Line: 318  -  Edit
-  02:26:48.381  L493 [:Connect(]:         Kit.Hit(v.Card, 20).Activated:Connect(function() -- Line: 318  -  Edit
-  02:26:48.381  L497 [:Connect(function]:         v.Empty.Activated:Connect(function() -- Line: 321  -  Edit
-  02:26:48.381  L497 [:Connect(]:         v.Empty.Activated:Connect(function() -- Line: 321  -  Edit
-  02:26:48.381  L544 [:Connect(]:     u5.ClearBtn.Activated:Connect(Clear);  -  Edit
-  02:26:48.381  L545 [:Connect(]:     u5.TransferBtn.Activated:Connect(Run);  -  Edit
-  02:26:48.382  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.ShadowUp.RankUp  -  Edit
-  02:26:48.382  CLASS: ModuleScript  -  Edit
-  02:26:48.382  L1208 [:Connect(function]:         v189.Activated:Connect(function() -- Line: 704  -  Edit
-  02:26:48.382  L1208 [:Connect(]:         v189.Activated:Connect(function() -- Line: 704  -  Edit
-  02:26:48.382  L1351 [:Connect(]:     su_toggle.Activated:Connect(Flip);  -  Edit
-  02:26:48.382  L1355 [:Connect(]:         sw.Activated:Connect(Flip);  -  Edit
-  02:26:48.382  L1368 [:Connect(]:     v202.Buttons[1].Activated:Connect(SelectAll);  -  Edit
-  02:26:48.382  L1369 [:Connect(function]:     v202.Buttons[2].Activated:Connect(function() -- Line: 783  -  Edit
-  02:26:48.382  L1369 [:Connect(]:     v202.Buttons[2].Activated:Connect(function() -- Line: 783  -  Edit
-  02:26:48.382  L1381 [:Connect(]:     v202.Buttons[3].Activated:Connect(Upgrade);  -  Edit
-  02:26:48.382  L1457 [:Connect(function]:     v213.Buttons[1].Activated:Connect(function() -- Line: 850  -  Edit
-  02:26:48.382  L1457 [:Connect(]:     v213.Buttons[1].Activated:Connect(function() -- Line: 850  -  Edit
-  02:26:48.382  L1461 [:Connect(function]:     v213.Buttons[2].Activated:Connect(function() -- Line: 853  -  Edit
-  02:26:48.382  L1461 [:Connect(]:     v213.Buttons[2].Activated:Connect(function() -- Line: 853  -  Edit
-  02:26:48.382  L1465 [:Connect(function]:     v213.Buttons[3].Activated:Connect(function() -- Line: 856  -  Edit
-  02:26:48.382  L1465 [:Connect(]:     v213.Buttons[3].Activated:Connect(function() -- Line: 856  -  Edit
-  02:26:48.382  L1512 [:Connect(function]:                 v.Activated:Connect(function() -- Line: 912  -  Edit
-  02:26:48.382  L1512 [:Connect(]:                 v.Activated:Connect(function() -- Line: 912  -  Edit
-  02:26:48.384  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Wheel  -  Edit
-  02:26:48.384  CLASS: ModuleScript  -  Edit
-  02:26:48.384  L821 [:Connect(function]:         u7.ScaleHook = workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function() -- Line: 660  -  Edit
-  02:26:48.384  L821 [:Connect(]:         u7.ScaleHook = workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function() -- Line: 660  -  Edit
-  02:26:48.384  L1045 [:Connect(function]:     u134.Completed:Connect(function(p135) -- Line: 804  -  Edit
-  02:26:48.384  L1045 [:Connect(]:     u134.Completed:Connect(function(p135) -- Line: 804  -  Edit
-  02:26:48.384  L1055 [:Connect(function]:         u136.Completed:Connect(function() -- Line: 810  -  Edit
-  02:26:48.384  L1055 [:Connect(]:         u136.Completed:Connect(function() -- Line: 810  -  Edit
-  02:26:48.384  L1260 [:Connect(function]:         v148.Completed:Connect(function() -- Line: 960  -  Edit
-  02:26:48.384  L1260 [:Connect(]:         v148.Completed:Connect(function() -- Line: 960  -  Edit
-  02:26:48.385  L1341 [:Connect(function]:     local u158 = RunService.RenderStepped:Connect(function() -- Line: 1007  -  Edit
-  02:26:48.385  L1341 [:Connect(]:     local u158 = RunService.RenderStepped:Connect(function() -- Line: 1007  -  Edit
-  02:26:48.385  L1362 [:Connect(function]:     u159.Completed:Connect(function(p160) -- Line: 1019  -  Edit
-  02:26:48.385  L1362 [:Connect(]:     u159.Completed:Connect(function(p160) -- Line: 1019  -  Edit
-  02:26:48.385  L1401 [:Connect(]:     TextButton.Activated:Connect(HideMany);  -  Edit
-  02:26:48.385  L1590 [OnServerEvent]: local function OnServerEvent(p176) -- Line: 1201  -  Edit
-  02:26:48.385  L1642 [OnServerEvent]:     -- upvalues: BuildSlices (copy), GENERAL_EVENT (copy), OnServerEvent (copy), LOCAL_PLAYER (copy)  -  Edit
-  02:26:48.385  L1644 [OnServerEvent]:     GENERAL_EVENT:Connect(OnServerEvent);  -  Edit
-  02:26:48.385  L1644 [:Connect(]:     GENERAL_EVENT:Connect(OnServerEvent);  -  Edit
-  02:26:48.385  L1754 [:Connect(function]:     Localize.TranslatorChanged:Connect(function() -- Line: 1354  -  Edit
-  02:26:48.385  L1754 [:Connect(]:     Localize.TranslatorChanged:Connect(function() -- Line: 1354  -  Edit
-  02:26:48.385  L1789 [:Connect(]:     wh_hub.Activated:Connect(SpinClick);  -  Edit
-  02:26:48.385  L1793 [:Connect(]:         u7.Fast.on.Activated:Connect(ToggleFast);  -  Edit
-  02:26:48.385  L1794 [:Connect(]:         u7.Fast.off.Activated:Connect(ToggleFast);  -  Edit
-  02:26:48.385  L1857 [:Connect(function]:                 v202.Activated:Connect(function() -- Line: 1410  -  Edit
-  02:26:48.385  L1857 [:Connect(]:                 v202.Activated:Connect(function() -- Line: 1410  -  Edit
-  02:26:48.385  L1898 [:Connect(function]:                     v205.Activated:Connect(function() -- Line: 1434  -  Edit
-  02:26:48.385  L1898 [:Connect(]:                     v205.Activated:Connect(function() -- Line: 1434  -  Edit
-  02:26:48.385  L1916 [:Connect(]:     u7.SpinButton.Activated:Connect(SpinClick);  -  Edit
-  02:26:48.385  L1929 [:Connect(]:         u7.ManyButton.Activated:Connect(ManyClick);  -  Edit
-  02:26:48.385  L1975 [:Connect(function]:     LOCAL_PLAYER:GetAttributeChangedSignal(PaidRandom.ATTRIBUTE):Connect(function() -- Line: 1493  -  Edit
-  02:26:48.385  L1975 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal(PaidRandom.ATTRIBUTE):Connect(function() -- Line: 1493  -  Edit
-  02:26:48.385  L1982 [:Connect(function]:     REPLICATED_STORAGE:GetAttributeChangedSignal("DailyTimer"):Connect(function() -- Line: 1500  -  Edit
-  02:26:48.385  L1982 [:Connect(]:     REPLICATED_STORAGE:GetAttributeChangedSignal("DailyTimer"):Connect(function() -- Line: 1500  -  Edit
-  02:26:48.387  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Progress.Achievements  -  Edit
-  02:26:48.387  CLASS: ModuleScript  -  Edit
-  02:26:48.387  L1611 [:Connect(function]:         v300.Activated:Connect(function() -- Line: 966  -  Edit
-  02:26:48.387  L1611 [:Connect(]:         v300.Activated:Connect(function() -- Line: 966  -  Edit
-  02:26:48.387  L1659 [:Connect(function]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 998  -  Edit
-  02:26:48.387  L1659 [:Connect(]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 998  -  Edit
-  02:26:48.387  L1676 [:Connect(function]:     pg_chip.Activated:Connect(function() -- Line: 1006  -  Edit
-  02:26:48.387  L1676 [:Connect(]:     pg_chip.Activated:Connect(function() -- Line: 1006  -  Edit
-  02:26:48.387  L1696 [:Connect(function]:         apx_open.Activated:Connect(function() -- Line: 1017  -  Edit
-  02:26:48.387  L1696 [:Connect(]:         apx_open.Activated:Connect(function() -- Line: 1017  -  Edit
-  02:26:48.387  L1716 [:Connect(function]:     ach_all.btn.Activated:Connect(function() -- Line: 1036  -  Edit
-  02:26:48.387  L1716 [:Connect(]:     ach_all.btn.Activated:Connect(function() -- Line: 1036  -  Edit
-  02:26:48.387  L1791 [:Connect(function]:     ach_d_rw.btn.Activated:Connect(function() -- Line: 1102  -  Edit
-  02:26:48.387  L1791 [:Connect(]:     ach_d_rw.btn.Activated:Connect(function() -- Line: 1102  -  Edit
-  02:26:48.387  L1957 [:Connect(function]:             v344.Activated:Connect(function() -- Line: 1222  -  Edit
-  02:26:48.387  L1957 [:Connect(]:             v344.Activated:Connect(function() -- Line: 1222  -  Edit
-  02:26:48.389  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Progress.Titles  -  Edit
-  02:26:48.389  CLASS: ModuleScript  -  Edit
-  02:26:48.389  L863 [:Connect(function]:                 u124.Activated:Connect(function() -- Line: 492  -  Edit
-  02:26:48.389  L863 [:Connect(]:                 u124.Activated:Connect(function() -- Line: 492  -  Edit
-  02:26:48.389  L2457 [:Connect(function]:     tl_list:GetPropertyChangedSignal("CanvasPosition"):Connect(function() -- Line: 1254  -  Edit
-  02:26:48.389  L2457 [:Connect(]:     tl_list:GetPropertyChangedSignal("CanvasPosition"):Connect(function() -- Line: 1254  -  Edit
-  02:26:48.389  L2496 [:Connect(function]:         v355.Activated:Connect(function() -- Line: 1275  -  Edit
-  02:26:48.389  L2496 [:Connect(]:         v355.Activated:Connect(function() -- Line: 1275  -  Edit
-  02:26:48.389  L2540 [:Connect(function]:         tl_slot.Activated:Connect(function() -- Line: 1305  -  Edit
-  02:26:48.389  L2540 [:Connect(]:         tl_slot.Activated:Connect(function() -- Line: 1305  -  Edit
-  02:26:48.389  L2665 [:Connect(function]:         v.Activated:Connect(function() -- Line: 1410  -  Edit
-  02:26:48.389  L2665 [:Connect(]:         v.Activated:Connect(function() -- Line: 1410  -  Edit
-  02:26:48.389  L2723 [:Connect(function]:         v.Activated:Connect(function() -- Line: 1462  -  Edit
-  02:26:48.389  L2723 [:Connect(]:         v.Activated:Connect(function() -- Line: 1462  -  Edit
-  02:26:48.390  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Progress.Apex  -  Edit
-  02:26:48.391  CLASS: ModuleScript  -  Edit
-  02:26:48.391  L1316 [:Connect(function]:     v215.Activated:Connect(function() -- Line: 712  -  Edit
-  02:26:48.391  L1316 [:Connect(]:     v215.Activated:Connect(function() -- Line: 712  -  Edit
-  02:26:48.391  L1320 [:Connect(function]:     v223.Claim.Activated:Connect(function() -- Line: 715  -  Edit
-  02:26:48.391  L1320 [:Connect(]:     v223.Claim.Activated:Connect(function() -- Line: 715  -  Edit
-  02:26:48.391  L2141 [:Connect(function]:         v346.Activated:Connect(function() -- Line: 1234  -  Edit
-  02:26:48.391  L2141 [:Connect(]:         v346.Activated:Connect(function() -- Line: 1234  -  Edit
-  02:26:48.391  L2204 [:Connect(function]:         v355.Activated:Connect(function() -- Line: 1287  -  Edit
-  02:26:48.391  L2204 [:Connect(]:         v355.Activated:Connect(function() -- Line: 1287  -  Edit
-  02:26:48.391  L2288 [:Connect(function]:     v375.Activated:Connect(function() -- Line: 1336  -  Edit
-  02:26:48.391  L2288 [:Connect(]:     v375.Activated:Connect(function() -- Line: 1336  -  Edit
-  02:26:48.393  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Party.Shared  -  Edit
-  02:26:48.393  CLASS: ModuleScript  -  Edit
-  02:26:48.393  L1210 [:Connect(function]:                 u165.MouseEnter:Connect(function() -- Line: 743  -  Edit
-  02:26:48.393  L1210 [:Connect(]:                 u165.MouseEnter:Connect(function() -- Line: 743  -  Edit
-  02:26:48.393  L1219 [:Connect(function]:                 u165.MouseLeave:Connect(function() -- Line: 750  -  Edit
-  02:26:48.393  L1219 [:Connect(]:                 u165.MouseLeave:Connect(function() -- Line: 750  -  Edit
-  02:26:48.393  L1226 [:Connect(function]:                     u165.Activated:Connect(function() -- Line: 756  -  Edit
-  02:26:48.393  L1226 [:Connect(]:                     u165.Activated:Connect(function() -- Line: 756  -  Edit
-  02:26:48.393  L1898 [:Connect(function]:                 v261[1].Activated:Connect(function() -- Line: 1206  -  Edit
-  02:26:48.393  L1898 [:Connect(]:                 v261[1].Activated:Connect(function() -- Line: 1206  -  Edit
-  02:26:48.393  L1911 [:Connect(function]:                 v261[2].Activated:Connect(function() -- Line: 1211  -  Edit
-  02:26:48.393  L1911 [:Connect(]:                 v261[2].Activated:Connect(function() -- Line: 1211  -  Edit
-  02:26:48.393  L2106 [:Connect(]:             u276.Close.Activated:Connect(u4.LeaveIfIn);  -  Edit
-  02:26:48.393  L2208 [:Connect(function]:     u1:Connect(function(p286) -- Line: 1423  -  Edit
-  02:26:48.393  L2208 [:Connect(]:     u1:Connect(function(p286) -- Line: 1423  -  Edit
-  02:26:48.393  L2235 [:Connect(]:     REPLICATED_STORAGE:GetAttributeChangedSignal("CastleCheck"):Connect(u4.RefreshOpen);  -  Edit
-  02:26:48.395  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Party.Rooms  -  Edit
-  02:26:48.395  CLASS: ModuleScript  -  Edit
-  02:26:48.395  L249 [:Connect(function]:         btn.Activated:Connect(function() -- Line: 185  -  Edit
-  02:26:48.395  L249 [:Connect(]:         btn.Activated:Connect(function() -- Line: 185  -  Edit
-  02:26:48.395  L395 [:Connect(function]:             slot.MouseEnter:Connect(function() -- Line: 272  -  Edit
-  02:26:48.395  L395 [:Connect(]:             slot.MouseEnter:Connect(function() -- Line: 272  -  Edit
-  02:26:48.395  L401 [:Connect(function]:             slot.MouseLeave:Connect(function() -- Line: 277  -  Edit
-  02:26:48.395  L401 [:Connect(]:             slot.MouseLeave:Connect(function() -- Line: 277  -  Edit
-  02:26:48.395  L407 [:Connect(function]:             slot.Activated:Connect(function() -- Line: 282  -  Edit
-  02:26:48.395  L407 [:Connect(]:             slot.Activated:Connect(function() -- Line: 282  -  Edit
-  02:26:48.395  L513 [:Connect(function]:         u82.btn.Activated:Connect(function() -- Line: 418  -  Edit
-  02:26:48.395  L513 [:Connect(]:         u82.btn.Activated:Connect(function() -- Line: 418  -  Edit
-  02:26:48.395  L645 [:Connect(function]:         pa_foot.btn.Activated:Connect(function() -- Line: 399  -  Edit
-  02:26:48.395  L645 [:Connect(]:         pa_foot.btn.Activated:Connect(function() -- Line: 399  -  Edit
-  02:26:48.395  L853 [:Connect(function]:         p119.Go.Button.Activated:Connect(function() -- Line: 602  -  Edit
-  02:26:48.395  L853 [:Connect(]:         p119.Go.Button.Activated:Connect(function() -- Line: 602  -  Edit
-  02:26:48.395  L859 [:Connect(function]:             p119.StartHead.Equip.Activated:Connect(function() -- Line: 607  -  Edit
-  02:26:48.395  L859 [:Connect(]:             p119.StartHead.Equip.Activated:Connect(function() -- Line: 607  -  Edit
-  02:26:48.395  L924 [:Connect(function]:         p126.Go.Button.Activated:Connect(function() -- Line: 648  -  Edit
-  02:26:48.395  L924 [:Connect(]:         p126.Go.Button.Activated:Connect(function() -- Line: 648  -  Edit
-  02:26:48.395  L1005 [:Connect(function]:         p132.Go.Button.Activated:Connect(function() -- Line: 704  -  Edit
-  02:26:48.395  L1005 [:Connect(]:         p132.Go.Button.Activated:Connect(function() -- Line: 704  -  Edit
-  02:26:48.395  L1024 [:Connect(function]:             p132.StartHead.Weekly.Activated:Connect(function() -- Line: 710  -  Edit
-  02:26:48.395  L1024 [:Connect(]:             p132.StartHead.Weekly.Activated:Connect(function() -- Line: 710  -  Edit
-  02:26:48.396  L1090 [:Connect(function]:                 u145.Activated:Connect(function() -- Line: 750  -  Edit
-  02:26:48.396  L1090 [:Connect(]:                 u145.Activated:Connect(function() -- Line: 750  -  Edit
-  02:26:48.396  L1303 [:Connect(function]:             v171.Activated:Connect(function() -- Line: 873  -  Edit
-  02:26:48.396  L1303 [:Connect(]:             v171.Activated:Connect(function() -- Line: 873  -  Edit
-  02:26:48.396  L1581 [:Connect(function]:             u210.Activated:Connect(function() -- Line: 1022  -  Edit
-  02:26:48.396  L1581 [:Connect(]:             u210.Activated:Connect(function() -- Line: 1022  -  Edit
-  02:26:48.396  L1617 [:Connect(function]:             btn_mastery.Activated:Connect(function() -- Line: 1041  -  Edit
-  02:26:48.396  L1617 [:Connect(]:             btn_mastery.Activated:Connect(function() -- Line: 1041  -  Edit
-  02:26:48.396  L1842 [:Connect(function]:             u250.Activated:Connect(function() -- Line: 1163  -  Edit
-  02:26:48.396  L1842 [:Connect(]:             u250.Activated:Connect(function() -- Line: 1163  -  Edit
-  02:26:48.396  L1892 [:Connect(function]:             btn_upgrades.Activated:Connect(function() -- Line: 1183  -  Edit
-  02:26:48.396  L1892 [:Connect(]:             btn_upgrades.Activated:Connect(function() -- Line: 1183  -  Edit
-  02:26:48.396  L2066 [:Connect(function]:             p276.StartHead.Weekly.Activated:Connect(function() -- Line: 1257  -  Edit
-  02:26:48.396  L2066 [:Connect(]:             p276.StartHead.Weekly.Activated:Connect(function() -- Line: 1257  -  Edit
-  02:26:48.396  L2136 [:Connect(function]:                 u292.Activated:Connect(function() -- Line: 1292  -  Edit
-  02:26:48.396  L2136 [:Connect(]:                 u292.Activated:Connect(function() -- Line: 1292  -  Edit
-  02:26:48.396  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Party.Pickers  -  Edit
-  02:26:48.396  CLASS: ModuleScript  -  Edit
-  02:26:48.396  L106 [:Connect(function]:         NUI_Search:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 106  -  Edit
-  02:26:48.396  L106 [:Connect(]:         NUI_Search:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 106  -  Edit
-  02:26:48.396  L138 [:Connect(function]:         v.Activated:Connect(function() -- Line: 124  -  Edit
-  02:26:48.396  L138 [:Connect(]:         v.Activated:Connect(function() -- Line: 124  -  Edit
-  02:26:48.396  L224 [:Connect(]:         btn.Activated:Connect(p32);  -  Edit
-  02:26:48.396  L233 [:Connect(function]:             u33.Activated:Connect(function() -- Line: 194  -  Edit
-  02:26:48.396  L233 [:Connect(]:             u33.Activated:Connect(function() -- Line: 194  -  Edit
-  02:26:48.397  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Party.Entries  -  Edit
-  02:26:48.397  CLASS: ModuleScript  -  Edit
-  02:26:48.397  L273 [:Connect(function]:         v33[1].btn.Activated:Connect(function() -- Line: 208  -  Edit
-  02:26:48.397  L273 [:Connect(]:         v33[1].btn.Activated:Connect(function() -- Line: 208  -  Edit
-  02:26:48.397  L279 [:Connect(function]:         v33[2].btn.Activated:Connect(function() -- Line: 211  -  Edit
-  02:26:48.397  L279 [:Connect(]:         v33[2].btn.Activated:Connect(function() -- Line: 211  -  Edit
-  02:26:48.397  L286 [:Connect(function]:         v33[3].btn.Activated:Connect(function() -- Line: 214  -  Edit
-  02:26:48.397  L286 [:Connect(]:         v33[3].btn.Activated:Connect(function() -- Line: 214  -  Edit
-  02:26:48.397  L291 [:Connect(function]:         v33[4].btn.Activated:Connect(function() -- Line: 218  -  Edit
-  02:26:48.397  L291 [:Connect(]:         v33[4].btn.Activated:Connect(function() -- Line: 218  -  Edit
-  02:26:48.397  L455 [:Connect(function]:             btn.Activated:Connect(function() -- Line: 320  -  Edit
-  02:26:48.397  L455 [:Connect(]:             btn.Activated:Connect(function() -- Line: 320  -  Edit
-  02:26:48.397  L468 [:Connect(function]:                 u55.Activated:Connect(function() -- Line: 329  -  Edit
-  02:26:48.397  L468 [:Connect(]:                 u55.Activated:Connect(function() -- Line: 329  -  Edit
-  02:26:48.398  L759 [:Connect(function]:                 v105.Activated:Connect(function() -- Line: 515  -  Edit
-  02:26:48.398  L759 [:Connect(]:                 v105.Activated:Connect(function() -- Line: 515  -  Edit
-  02:26:48.398  L1089 [:Connect(function]:         p149.Go.Button.Activated:Connect(function() -- Line: 723  -  Edit
-  02:26:48.398  L1089 [:Connect(]:         p149.Go.Button.Activated:Connect(function() -- Line: 723  -  Edit
-  02:26:48.398  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Party.Rejoin  -  Edit
-  02:26:48.398  CLASS: ModuleScript  -  Edit
-  02:26:48.398  L283 [:Connect(]:             btn_x.Activated:Connect(Close);  -  Edit
-  02:26:48.398  L543 [:Connect(function]:         Localize.TranslatorChanged:Connect(function() -- Line: 351  -  Edit
-  02:26:48.398  L543 [:Connect(]:         Localize.TranslatorChanged:Connect(function() -- Line: 351  -  Edit
-  02:26:48.398  L555 [:Connect(function]:         v72[1].Activated:Connect(function() -- Line: 360  -  Edit
-  02:26:48.398  L555 [:Connect(]:         v72[1].Activated:Connect(function() -- Line: 360  -  Edit
-  02:26:48.398  L599 [:Connect(]:         v72[2].Activated:Connect(Close);  -  Edit
-  02:26:48.398  L624 [:Connect(function]:         v76.Activated:Connect(function() -- Line: 377  -  Edit
-  02:26:48.398  L624 [:Connect(]:         v76.Activated:Connect(function() -- Line: 377  -  Edit
-  02:26:48.398  L877 [:Connect(function]:             btn.Activated:Connect(function() -- Line: 487  -  Edit
-  02:26:48.398  L877 [:Connect(]:             btn.Activated:Connect(function() -- Line: 487  -  Edit
-  02:26:48.398  L989 [:Connect(function]:                 u114.Activated:Connect(function() -- Line: 542  -  Edit
-  02:26:48.398  L989 [:Connect(]:                 u114.Activated:Connect(function() -- Line: 542  -  Edit
-  02:26:48.399  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Party.Teleport  -  Edit
-  02:26:48.399  CLASS: ModuleScript  -  Edit
-  02:26:48.399  L354 [:Connect(function]:     LOCAL_PLAYER:GetAttributeChangedSignal("Teleporting"):Connect(function() -- Line: 311  -  Edit
-  02:26:48.399  L354 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("Teleporting"):Connect(function() -- Line: 311  -  Edit
-  02:26:48.399  L362 [:Connect(function]:     u1:Connect(function(p39) -- Line: 317  -  Edit
-  02:26:48.399  L362 [:Connect(]:     u1:Connect(function(p39) -- Line: 317  -  Edit
-  02:26:48.400  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Party.Cards  -  Edit
-  02:26:48.400  CLASS: ModuleScript  -  Edit
-  02:26:48.400  L435 [:Connect(function]:             u65.InputEnded:Connect(function(p66) -- Line: 380  -  Edit
-  02:26:48.400  L435 [:Connect(]:             u65.InputEnded:Connect(function(p66) -- Line: 380  -  Edit
-  02:26:48.400  L458 [:Connect(function]:             btn.Activated:Connect(function() -- Line: 397  -  Edit
-  02:26:48.400  L458 [:Connect(]:             btn.Activated:Connect(function() -- Line: 397  -  Edit
-  02:26:48.400  L1198 [:Connect(function]:         Reroll.Activated:Connect(function() -- Line: 888  -  Edit
-  02:26:48.400  L1198 [:Connect(]:         Reroll.Activated:Connect(function() -- Line: 888  -  Edit
-  02:26:48.400  L1300 [:Connect(function]:             btn.Activated:Connect(function() -- Line: 958  -  Edit
-  02:26:48.400  L1300 [:Connect(]:             btn.Activated:Connect(function() -- Line: 958  -  Edit
-  02:26:48.400  L2361 [:Connect(]:         GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(RefreshGauntletFocus);  -  Edit
-  02:26:48.400  L2362 [:Connect(]:         UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(RefreshGauntletFocus);  -  Edit
-  02:26:48.400  L2363 [:Connect(function]:         u1:Connect(function(p276) -- Line: 1609  -  Edit
-  02:26:48.401  L2363 [:Connect(]:         u1:Connect(function(p276) -- Line: 1609  -  Edit
-  02:26:48.401  L2381 [:Connect(function]:         u2:Connect(function(p278) -- Line: 1618  -  Edit
-  02:26:48.401  L2381 [:Connect(]:         u2:Connect(function(p278) -- Line: 1618  -  Edit
-  02:26:48.401  L2390 [:Connect(function]:         u3:Connect(function(p279) -- Line: 1626  -  Edit
-  02:26:48.401  L2390 [:Connect(]:         u3:Connect(function(p279) -- Line: 1626  -  Edit
-  02:26:48.401  L2408 [:Connect(function]:         REPLICATED_STORAGE:GetAttributeChangedSignal("InGauntlet"):Connect(function() -- Line: 1635  -  Edit
-  02:26:48.401  L2408 [:Connect(]:         REPLICATED_STORAGE:GetAttributeChangedSignal("InGauntlet"):Connect(function() -- Line: 1635  -  Edit
-  02:26:48.401  L2412 [:Connect(function]:         REPLICATED_STORAGE:GetAttributeChangedSignal("TimeTrialDifficulty"):Connect(function() -- Line: 1641  -  Edit
-  02:26:48.401  L2412 [:Connect(]:         REPLICATED_STORAGE:GetAttributeChangedSignal("TimeTrialDifficulty"):Connect(function() -- Line: 1641  -  Edit
-  02:26:48.401  L2488 [:Connect(function]:             btn.Activated:Connect(function() -- Line: 1700  -  Edit
-  02:26:48.401  L2488 [:Connect(]:             btn.Activated:Connect(function() -- Line: 1700  -  Edit
-  02:26:48.401  L2504 [:Connect(function]:         p285.Closed:Connect(function() -- Line: 1705  -  Edit
-  02:26:48.401  L2504 [:Connect(]:         p285.Closed:Connect(function() -- Line: 1705  -  Edit
-  02:26:48.401  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Party.HeavenlyParty  -  Edit
-  02:26:48.401  CLASS: ModuleScript  -  Edit
-  02:26:48.401  L52 [:Connect(]:     REPLICATED_STORAGE:GetAttributeChangedSignal("HeavenPartyEnabled"):Connect(u4.RefreshOpen);  -  Edit
-  02:26:48.401  L143 [:Connect(function]:             u25.Activated:Connect(function() -- Line: 71  -  Edit
-  02:26:48.401  L143 [:Connect(]:             u25.Activated:Connect(function() -- Line: 71  -  Edit
-  02:26:48.402  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Codes.Packs  -  Edit
-  02:26:48.402  CLASS: ModuleScript  -  Edit
-  02:26:48.402  L477 [:Connect(function]:                 v64.price_btn.Activated:Connect(function() -- Line: 340  -  Edit
-  02:26:48.402  L477 [:Connect(]:                 v64.price_btn.Activated:Connect(function() -- Line: 340  -  Edit
-  02:26:48.402  L550 [:Connect(function]:     u68.Buy.Activated:Connect(function() -- Line: 398  -  Edit
-  02:26:48.402  L550 [:Connect(]:     u68.Buy.Activated:Connect(function() -- Line: 398  -  Edit
-  02:26:48.402  L585 [:Connect(function]:         u73.Buy.Activated:Connect(function() -- Line: 429  -  Edit
-  02:26:48.402  L585 [:Connect(]:         u73.Buy.Activated:Connect(function() -- Line: 429  -  Edit
-  02:26:48.402  L700 [:Connect(function]:     Common.LOCAL_PLAYER:GetAttributeChangedSignal("SavePetRoom"):Connect(function() -- Line: 530  -  Edit
-  02:26:48.402  L700 [:Connect(]:     Common.LOCAL_PLAYER:GetAttributeChangedSignal("SavePetRoom"):Connect(function() -- Line: 530  -  Edit
-  02:26:48.402  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Codes.Bundles  -  Edit
-  02:26:48.402  CLASS: ModuleScript  -  Edit
-  02:26:48.402  L140 [:Connect(function]:             u23.price_row.price_btn.Activated:Connect(function() -- Line: 142  -  Edit
-  02:26:48.402  L140 [:Connect(]:             u23.price_row.price_btn.Activated:Connect(function() -- Line: 142  -  Edit
-  02:26:48.402  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Codes.Codes  -  Edit
-  02:26:48.402  CLASS: ModuleScript  -  Edit
-  02:26:48.402  L489 [:Connect(function]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 343  -  Edit
-  02:26:48.402  L489 [:Connect(]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 343  -  Edit
-  02:26:48.403  L495 [:Connect(function]:     TextBox.FocusLost:Connect(function(p57) -- Line: 348  -  Edit
-  02:26:48.403  L495 [:Connect(]:     TextBox.FocusLost:Connect(function(p57) -- Line: 348  -  Edit
-  02:26:48.403  L502 [:Connect(function]:     sxt_field.btn.Activated:Connect(function() -- Line: 354  -  Edit
-  02:26:48.403  L502 [:Connect(]:     sxt_field.btn.Activated:Connect(function() -- Line: 354  -  Edit
-  02:26:48.403  L513 [:Connect(]:         sxt_code_head.Activated:Connect(RedeemAll);  -  Edit
-  02:26:48.403  L618 [:Connect(function]:         btn.Activated:Connect(function() -- Line: 420  -  Edit
-  02:26:48.403  L618 [:Connect(]:         btn.Activated:Connect(function() -- Line: 420  -  Edit
-  02:26:48.403  L660 [:Connect(]:     u1:Connect(OnWarn);  -  Edit
-  02:26:48.403  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Codes.Skins  -  Edit
-  02:26:48.403  CLASS: ModuleScript  -  Edit
-  02:26:48.403  L503 [:Connect(function]:                 v79.price_btn.Activated:Connect(function() -- Line: 393  -  Edit
-  02:26:48.403  L503 [:Connect(]:                 v79.price_btn.Activated:Connect(function() -- Line: 393  -  Edit
-  02:26:48.403  L563 [:Connect(function]:         ImageButton.Activated:Connect(function() -- Line: 442  -  Edit
-  02:26:48.403  L563 [:Connect(]:         ImageButton.Activated:Connect(function() -- Line: 442  -  Edit
-  02:26:48.403  L611 [:Connect(function]:     u83.Buy.Activated:Connect(function() -- Line: 482  -  Edit
-  02:26:48.403  L611 [:Connect(]:     u83.Buy.Activated:Connect(function() -- Line: 482  -  Edit
-  02:26:48.403  L647 [:Connect(function]:         u89.Buy.Activated:Connect(function() -- Line: 514  -  Edit
-  02:26:48.403  L647 [:Connect(]:         u89.Buy.Activated:Connect(function() -- Line: 514  -  Edit
-  02:26:48.404  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Gacha.Shared  -  Edit
-  02:26:48.404  CLASS: ModuleScript  -  Edit
-  02:26:48.404  L346 [:Connect(function]:             v57.Activated:Connect(function() -- Line: 273  -  Edit
-  02:26:48.404  L346 [:Connect(]:             v57.Activated:Connect(function() -- Line: 273  -  Edit
-  02:26:48.404  L651 [:Connect(function]:     v101.Activated:Connect(function() -- Line: 503  -  Edit
-  02:26:48.404  L651 [:Connect(]:     v101.Activated:Connect(function() -- Line: 503  -  Edit
-  02:26:48.404  L852 [:Connect(function]:         u136.Activated:Connect(function() -- Line: 694  -  Edit
-  02:26:48.404  L852 [:Connect(]:         u136.Activated:Connect(function() -- Line: 694  -  Edit
-  02:26:48.404  L865 [:Connect(function]:     TextButton.Activated:Connect(function() -- Line: 703  -  Edit
-  02:26:48.404  L865 [:Connect(]:     TextButton.Activated:Connect(function() -- Line: 703  -  Edit
-  02:26:48.404  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Gacha.Machine  -  Edit
-  02:26:48.404  CLASS: ModuleScript  -  Edit
-  02:26:48.404  L578 [:Connect(function]:     v75.Completed:Connect(function() -- Line: 402  -  Edit
-  02:26:48.404  L578 [:Connect(]:     v75.Completed:Connect(function() -- Line: 402  -  Edit
-  02:26:48.404  L780 [:Connect(]:     u2.RollButton.Activated:Connect(Roll);  -  Edit
-  02:26:48.405  L781 [:Connect(]:     u2.AutoButton.Activated:Connect(ToggleAuto);  -  Edit
-  02:26:48.405  L784 [:Connect(]:         u2.X10Button.Activated:Connect(Roll10);  -  Edit
-  02:26:48.405  L787 [:Connect(function]:     GENERAL_EVENT:Connect(function(p94) -- Line: 574  -  Edit
-  02:26:48.405  L787 [:Connect(]:     GENERAL_EVENT:Connect(function(p94) -- Line: 574  -  Edit
-  02:26:48.405  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Gacha.Exchange  -  Edit
-  02:26:48.405  CLASS: ModuleScript  -  Edit
-  02:26:48.405  L195 [:Connect(function]:             v.Activated:Connect(function() -- Line: 151  -  Edit
-  02:26:48.405  L195 [:Connect(]:             v.Activated:Connect(function() -- Line: 151  -  Edit
-  02:26:48.405  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Gacha.Hub  -  Edit
-  02:26:48.405  CLASS: ModuleScript  -  Edit
-  02:26:48.405  L280 [:Connect(function]:             Kit.Hit(u36, 20).Activated:Connect(function() -- Line: 189  -  Edit
-  02:26:48.405  L280 [:Connect(]:             Kit.Hit(u36, 20).Activated:Connect(function() -- Line: 189  -  Edit
-  02:26:48.406  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Upgrader.Shared  -  Edit
-  02:26:48.406  CLASS: ModuleScript  -  Edit
-  02:26:48.406  L657 [:Connect(function]:     v95.Upgrade.Activated:Connect(function() -- Line: 542  -  Edit
-  02:26:48.406  L657 [:Connect(]:     v95.Upgrade.Activated:Connect(function() -- Line: 542  -  Edit
-  02:26:48.406  L666 [:Connect(function]:     v95.Exchange.Activated:Connect(function() -- Line: 547  -  Edit
-  02:26:48.406  L666 [:Connect(]:     v95.Exchange.Activated:Connect(function() -- Line: 547  -  Edit
-  02:26:48.406  L675 [:Connect(function]:     v99.Activated:Connect(function() -- Line: 552  -  Edit
-  02:26:48.406  L675 [:Connect(]:     v99.Activated:Connect(function() -- Line: 552  -  Edit
-  02:26:48.406  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Upgrader.Machine  -  Edit
-  02:26:48.406  CLASS: ModuleScript  -  Edit
-  02:26:48.406  L563 [:Connect(function]:         u64.Activated:Connect(function() -- Line: 382  -  Edit
-  02:26:48.406  L563 [:Connect(]:         u64.Activated:Connect(function() -- Line: 382  -  Edit
-  02:26:48.406  L663 [:Connect(]:     u2.Craft.Activated:Connect(Craft);  -  Edit
-  02:26:48.406  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Upgrader.Exchange  -  Edit
-  02:26:48.406  CLASS: ModuleScript  -  Edit
-  02:26:48.406  L252 [:Connect(function]:             v.Activated:Connect(function() -- Line: 181  -  Edit
-  02:26:48.406  L252 [:Connect(]:             v.Activated:Connect(function() -- Line: 181  -  Edit
-  02:26:48.407  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Upgrader.Hub  -  Edit
-  02:26:48.407  CLASS: ModuleScript  -  Edit
-  02:26:48.407  L87 [:Connect(]:     v20.Activated:Connect(p18);  -  Edit
-  02:26:48.407  L141 [:Connect(]:     TextButton.Activated:Connect(HideSheet);  -  Edit
-  02:26:48.407  L519 [:Connect(function]:         Kit.Hit(u63, 10).Activated:Connect(function() -- Line: 418  -  Edit
-  02:26:48.407  L519 [:Connect(]:         Kit.Hit(u63, 10).Activated:Connect(function() -- Line: 418  -  Edit
-  02:26:48.407  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Logs  -  Edit
-  02:26:48.407  CLASS: ModuleScript  -  Edit
-  02:26:48.407  L332 [:Connect(]:     u48.Activated:Connect(Pick);  -  Edit
-  02:26:48.407  L336 [:Connect(]:             descendant.Activated:Connect(Pick);  -  Edit
-  02:26:48.407  L660 [:Connect(function]:         Kit.Hit(u77, u77.ZIndex + 2).Activated:Connect(function() -- Line: 461  -  Edit
-  02:26:48.407  L660 [:Connect(]:         Kit.Hit(u77, u77.ZIndex + 2).Activated:Connect(function() -- Line: 461  -  Edit
-  02:26:48.407  L1036 [:Connect(function]:         REPLICATED_STORAGE:GetAttributeChangedSignal("ServerTime"):Connect(function() -- Line: 677  -  Edit
-  02:26:48.408  L1036 [:Connect(]:         REPLICATED_STORAGE:GetAttributeChangedSignal("ServerTime"):Connect(function() -- Line: 677  -  Edit
-  02:26:48.408  L1139 [:Connect(]:     u1:Connect(OnWarn);  -  Edit
-  02:26:48.408  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Expeditions.Pick  -  Edit
-  02:26:48.408  CLASS: ModuleScript  -  Edit
-  02:26:48.408  L66 [:Connect(function]:         v12.Activated:Connect(function() -- Line: 63  -  Edit
-  02:26:48.408  L66 [:Connect(]:         v12.Activated:Connect(function() -- Line: 63  -  Edit
-  02:26:48.408  L174 [:Connect(function]:             u23.Activated:Connect(function() -- Line: 140  -  Edit
-  02:26:48.408  L174 [:Connect(]:             u23.Activated:Connect(function() -- Line: 140  -  Edit
-  02:26:48.408  L189 [:Connect(function]:                 slot.Activated:Connect(function() -- Line: 145  -  Edit
-  02:26:48.408  L189 [:Connect(]:                 slot.Activated:Connect(function() -- Line: 145  -  Edit
-  02:26:48.409  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Expeditions.View  -  Edit
-  02:26:48.409  CLASS: ModuleScript  -  Edit
-  02:26:48.409  L123 [:Connect(function]:             Ui.ClaimAll.Activated:Connect(function() -- Line: 115  -  Edit
-  02:26:48.409  L123 [:Connect(]:             Ui.ClaimAll.Activated:Connect(function() -- Line: 115  -  Edit
-  02:26:48.409  L410 [:Connect(function]:         Ui.AutoPick.Activated:Connect(function() -- Line: 324  -  Edit
-  02:26:48.409  L410 [:Connect(]:         Ui.AutoPick.Activated:Connect(function() -- Line: 324  -  Edit
-  02:26:48.409  L414 [:Connect(function]:         Ui.Start.Activated:Connect(function() -- Line: 327  -  Edit
-  02:26:48.409  L414 [:Connect(]:         Ui.Start.Activated:Connect(function() -- Line: 327  -  Edit
-  02:26:48.409  L421 [:Connect(function]:         Ui.ClaimBtn.Activated:Connect(function() -- Line: 333  -  Edit
-  02:26:48.409  L421 [:Connect(]:         Ui.ClaimBtn.Activated:Connect(function() -- Line: 333  -  Edit
-  02:26:48.409  L443 [:Connect(function]:                 Ui.Cancel.Activated:Connect(function() -- Line: 346  -  Edit
-  02:26:48.409  L443 [:Connect(]:                 Ui.Cancel.Activated:Connect(function() -- Line: 346  -  Edit
-  02:26:48.409  L450 [:Connect(function]:                 Ui.Skip.Activated:Connect(function() -- Line: 351  -  Edit
-  02:26:48.409  L450 [:Connect(]:                 Ui.Skip.Activated:Connect(function() -- Line: 351  -  Edit
-  02:26:48.409  L644 [:Connect(]:         u87.Activated:Connect(Tap);  -  Edit
-  02:26:48.409  L648 [:Connect(]:             slot.Activated:Connect(Tap);  -  Edit
-  02:26:48.409  L1046 [:Connect(]:             descendant.Activated:Connect(v150);  -  Edit
-  02:26:48.410  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Expeditions.Claim  -  Edit
-  02:26:48.410  CLASS: ModuleScript  -  Edit
-  02:26:48.410  L48 [:Connect(function]:         v5.Button.Activated:Connect(function() -- Line: 51  -  Edit
-  02:26:48.410  L48 [:Connect(]:         v5.Button.Activated:Connect(function() -- Line: 51  -  Edit
-  02:26:48.411  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Recipes  -  Edit
-  02:26:48.411  CLASS: ModuleScript  -  Edit
-  02:26:48.411  L744 [:Connect(]:     u97.Activated:Connect(Pick);  -  Edit
-  02:26:48.411  L748 [:Connect(]:             descendant.Activated:Connect(Pick);  -  Edit
-  02:26:48.411  L1978 [:Connect(function]:             v.Activated:Connect(function() -- Line: 1199  -  Edit
-  02:26:48.411  L1978 [:Connect(]:             v.Activated:Connect(function() -- Line: 1199  -  Edit
-  02:26:48.411  L2128 [:Connect(function]:     v262.Activated:Connect(function() -- Line: 1326  -  Edit
-  02:26:48.411  L2128 [:Connect(]:     v262.Activated:Connect(function() -- Line: 1326  -  Edit
-  02:26:48.411  L2132 [:Connect(function]:     v263.Activated:Connect(function() -- Line: 1329  -  Edit
-  02:26:48.411  L2132 [:Connect(]:     v263.Activated:Connect(function() -- Line: 1329  -  Edit
-  02:26:48.412  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.ItemShop  -  Edit
-  02:26:48.412  CLASS: ModuleScript  -  Edit
-  02:26:48.412  L199 [:Connect(function]:             u19.Activated:Connect(function() -- Line: 180  -  Edit
-  02:26:48.412  L199 [:Connect(]:             u19.Activated:Connect(function() -- Line: 180  -  Edit
-  02:26:48.412  L521 [:Connect(function]:     v67.Activated:Connect(function() -- Line: 388  -  Edit
-  02:26:48.412  L521 [:Connect(]:     v67.Activated:Connect(function() -- Line: 388  -  Edit
-  02:26:48.412  L1143 [:Connect(function]:         v.Activated:Connect(function() -- Line: 775  -  Edit
-  02:26:48.412  L1143 [:Connect(]:         v.Activated:Connect(function() -- Line: 775  -  Edit
-  02:26:48.412  L1198 [:Connect(]:     TextBox:GetPropertyChangedSignal("Text"):Connect(OnQuery);  -  Edit
-  02:26:48.412  L1199 [:Connect(]:     TextBox.FocusLost:Connect(OnQuery);  -  Edit
-  02:26:48.412  L1200 [:Connect(function]:     TextButton.Activated:Connect(function() -- Line: 826  -  Edit
-  02:26:48.412  L1200 [:Connect(]:     TextButton.Activated:Connect(function() -- Line: 826  -  Edit
-  02:26:48.412  L1240 [:Connect(function]:     Kit.Hit(u2.Sort, u2.SortText.ZIndex + 2).Activated:Connect(function() -- Line: 853  -  Edit
-  02:26:48.412  L1240 [:Connect(]:     Kit.Hit(u2.Sort, u2.SortText.ZIndex + 2).Activated:Connect(function() -- Line: 853  -  Edit
-  02:26:48.412  L1265 [:Connect(function]:             v.Activated:Connect(function() -- Line: 875  -  Edit
-  02:26:48.412  L1265 [:Connect(]:             v.Activated:Connect(function() -- Line: 875  -  Edit
-  02:26:48.413  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.ItemShop.Panel  -  Edit
-  02:26:48.413  CLASS: ModuleScript  -  Edit
-  02:26:48.413  L881 [:Connect(]:     u3.AmountStep.Activated:Connect(u118.OnAmount);  -  Edit
-  02:26:48.413  L882 [:Connect(]:     u3.RankStep.Activated:Connect(u118.OnRank);  -  Edit
-  02:26:48.413  L891 [:Connect(]:     u3.Buy.Activated:Connect(u118.OnBuy);  -  Edit
-  02:26:48.413  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.ItemShop.Sheet  -  Edit
-  02:26:48.413  CLASS: ModuleScript  -  Edit
-  02:26:48.413  L191 [:Connect(function]:         u23.price_btn.Activated:Connect(function() -- Line: 139  -  Edit
-  02:26:48.413  L191 [:Connect(]:         u23.price_btn.Activated:Connect(function() -- Line: 139  -  Edit
-  02:26:48.413  L211 [:Connect(]:     footer.btn.Activated:Connect(u1.Close);  -  Edit
-  02:26:48.413  L215 [:Connect(]:         Kit.Veil(nsh_sheet_dim, nsh_sheet_dim.ZIndex + 1).Activated:Connect(u1.Close);  -  Edit
-  02:26:48.413  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Gifts  -  Edit
-  02:26:48.413  CLASS: ModuleScript  -  Edit
-  02:26:48.413  L339 [:Connect(function]:         v.Activated:Connect(function() -- Line: 274  -  Edit
-  02:26:48.413  L339 [:Connect(]:         v.Activated:Connect(function() -- Line: 274  -  Edit
-  02:26:48.413  L357 [:Connect(function]:     u3.ClaimAll.Activated:Connect(function() -- Line: 291  -  Edit
-  02:26:48.413  L357 [:Connect(]:     u3.ClaimAll.Activated:Connect(function() -- Line: 291  -  Edit
-  02:26:48.413  L380 [:Connect(function]:         u55.btn.Activated:Connect(function() -- Line: 310  -  Edit
-  02:26:48.413  L380 [:Connect(]:         u55.btn.Activated:Connect(function() -- Line: 310  -  Edit
-  02:26:48.414  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Donations  -  Edit
-  02:26:48.414  CLASS: ModuleScript  -  Edit
-  02:26:48.414  L102 [:Connect(function]:     MarketplaceService.PromptProductPurchaseFinished:Connect(function(p21, p22, p23) -- Line: 105  -  Edit
-  02:26:48.414  L102 [:Connect(]:     MarketplaceService.PromptProductPurchaseFinished:Connect(function(p21, p22, p23) -- Line: 105  -  Edit
-  02:26:48.414  L138 [:Connect(function]:                 price_btn.Activated:Connect(function() -- Line: 136  -  Edit
-  02:26:48.414  L138 [:Connect(]:                 price_btn.Activated:Connect(function() -- Line: 136  -  Edit
-  02:26:48.414  L332 [:Connect(]:     l_workspace.ChildAdded:Connect(Changed);  -  Edit
-  02:26:48.414  L333 [:Connect(]:     l_workspace.ChildRemoved:Connect(Changed);  -  Edit
-  02:26:48.414  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Index.Shared  -  Edit
-  02:26:48.414  CLASS: ModuleScript  -  Edit
-  02:26:48.414  L833 [:Connect(function]:                 u85 = child:GetAttributeChangedSignal("Dead"):Connect(function() -- Line: 509  -  Edit
-  02:26:48.414  L833 [:Connect(]:                 u85 = child:GetAttributeChangedSignal("Dead"):Connect(function() -- Line: 509  -  Edit
-  02:26:48.414  L851 [:Connect(function]:                 u86 = child.AncestryChanged:Connect(function() -- Line: 512  -  Edit
-  02:26:48.414  L851 [:Connect(]:                 u86 = child.AncestryChanged:Connect(function() -- Line: 512  -  Edit
-  02:26:48.415  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Index.Panel  -  Edit
-  02:26:48.415  CLASS: ModuleScript  -  Edit
-  02:26:48.415  L224 [:Connect(function]:         u22.LockBtn.Activated:Connect(function() -- Line: 189  -  Edit
-  02:26:48.415  L224 [:Connect(]:         u22.LockBtn.Activated:Connect(function() -- Line: 189  -  Edit
-  02:26:48.415  L233 [:Connect(function]:         u22.DestroyBtn.Activated:Connect(function() -- Line: 196  -  Edit
-  02:26:48.415  L233 [:Connect(]:         u22.DestroyBtn.Activated:Connect(function() -- Line: 196  -  Edit
-  02:26:48.415  L242 [:Connect(function]:         u22.CloseBtn.Activated:Connect(function() -- Line: 203  -  Edit
-  02:26:48.415  L242 [:Connect(]:         u22.CloseBtn.Activated:Connect(function() -- Line: 203  -  Edit
-  02:26:48.415  L359 [:Connect(function]:         NUI_Input.FocusLost:Connect(function() -- Line: 297  -  Edit
-  02:26:48.415  L359 [:Connect(]:         NUI_Input.FocusLost:Connect(function() -- Line: 297  -  Edit
-  02:26:48.415  L385 [:Connect(function]:         v56[1].Activated:Connect(function() -- Line: 317  -  Edit
-  02:26:48.415  L385 [:Connect(]:         v56[1].Activated:Connect(function() -- Line: 317  -  Edit
-  02:26:48.415  L392 [:Connect(function]:         v56[2].Activated:Connect(function() -- Line: 322  -  Edit
-  02:26:48.415  L392 [:Connect(]:         v56[2].Activated:Connect(function() -- Line: 322  -  Edit
-  02:26:48.415  L489 [:Connect(function]:             v68.Activated:Connect(function() -- Line: 385  -  Edit
-  02:26:48.415  L489 [:Connect(]:             v68.Activated:Connect(function() -- Line: 385  -  Edit
-  02:26:48.416  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Index.Tab  -  Edit
-  02:26:48.416  CLASS: ModuleScript  -  Edit
-  02:26:48.416  L185 [:Connect(function]:             u27.Activated:Connect(function() -- Line: 171  -  Edit
-  02:26:48.416  L185 [:Connect(]:             u27.Activated:Connect(function() -- Line: 171  -  Edit
-  02:26:48.416  L189 [:Connect(function]:             u27.MouseEnter:Connect(function() -- Line: 175  -  Edit
-  02:26:48.416  L189 [:Connect(]:             u27.MouseEnter:Connect(function() -- Line: 175  -  Edit
-  02:26:48.416  L198 [:Connect(function]:             u27.MouseLeave:Connect(function() -- Line: 182  -  Edit
-  02:26:48.416  L198 [:Connect(]:             u27.MouseLeave:Connect(function() -- Line: 182  -  Edit
-  02:26:48.416  L499 [:Connect(function]:             v64.Activated:Connect(function() -- Line: 435  -  Edit
-  02:26:48.416  L499 [:Connect(]:             v64.Activated:Connect(function() -- Line: 435  -  Edit
-  02:26:48.416  L802 [:Connect(function]:             u4.TrackBtn.Activated:Connect(function() -- Line: 603  -  Edit
-  02:26:48.416  L802 [:Connect(]:             u4.TrackBtn.Activated:Connect(function() -- Line: 603  -  Edit
-  02:26:48.416  L806 [:Connect(function]:             u4.LockBtn.Activated:Connect(function() -- Line: 606  -  Edit
-  02:26:48.416  L806 [:Connect(]:             u4.LockBtn.Activated:Connect(function() -- Line: 606  -  Edit
-  02:26:48.416  L810 [:Connect(function]:             u4.DestroyBtn.Activated:Connect(function() -- Line: 609  -  Edit
-  02:26:48.416  L810 [:Connect(]:             u4.DestroyBtn.Activated:Connect(function() -- Line: 609  -  Edit
-  02:26:48.417  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Index.Worlds  -  Edit
-  02:26:48.417  CLASS: ModuleScript  -  Edit
-  02:26:48.417  L354 [:Connect(function]:         u47.Activated:Connect(function() -- Line: 284  -  Edit
-  02:26:48.417  L354 [:Connect(]:         u47.Activated:Connect(function() -- Line: 284  -  Edit
-  02:26:48.417  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Teleports  -  Edit
-  02:26:48.417  CLASS: ModuleScript  -  Edit
-  02:26:48.417  L15 [:Connect(function]:     v5[1].Activated:Connect(function() -- Line: 31  -  Edit
-  02:26:48.417  L15 [:Connect(]:     v5[1].Activated:Connect(function() -- Line: 31  -  Edit
-  02:26:48.417  L19 [:Connect(function]:     v5[2].Activated:Connect(function() -- Line: 34  -  Edit
-  02:26:48.417  L19 [:Connect(]:     v5[2].Activated:Connect(function() -- Line: 34  -  Edit
-  02:26:48.418  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Talents  -  Edit
-  02:26:48.418  CLASS: ModuleScript  -  Edit
-  02:26:48.418  L1858 [:Connect(function]:     TextButton.Activated:Connect(function() -- Line: 1145  -  Edit
-  02:26:48.418  L1858 [:Connect(]:     TextButton.Activated:Connect(function() -- Line: 1145  -  Edit
-  02:26:48.418  L1868 [:Connect(]:         u238:GetPropertyChangedSignal(v):Connect(Update);  -  Edit
-  02:26:48.418  L1899 [:Connect(function]:         v.Activated:Connect(function() -- Line: 1171  -  Edit
-  02:26:48.418  L1899 [:Connect(]:         v.Activated:Connect(function() -- Line: 1171  -  Edit
-  02:26:48.418  L1930 [:Connect(]:     Kit.Hit(tal_pass, 5).Activated:Connect(BuyPass);  -  Edit
-  02:26:48.418  L1954 [:Connect(function]:         tal_ph_name.Focused:Connect(function() -- Line: 1207  -  Edit
-  02:26:48.418  L1954 [:Connect(]:         tal_ph_name.Focused:Connect(function() -- Line: 1207  -  Edit
-  02:26:48.418  L1965 [:Connect(function]:         tal_ph_name:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 1210  -  Edit
-  02:26:48.418  L1965 [:Connect(]:         tal_ph_name:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 1210  -  Edit
-  02:26:48.418  L1973 [:Connect(function]:         tal_ph_name.FocusLost:Connect(function() -- Line: 1215  -  Edit
-  02:26:48.418  L1973 [:Connect(]:         tal_ph_name.FocusLost:Connect(function() -- Line: 1215  -  Edit
-  02:26:48.418  L1981 [:Connect(function]:             tal_ph_pen.Activated:Connect(function() -- Line: 1221  -  Edit
-  02:26:48.418  L1981 [:Connect(]:             tal_ph_pen.Activated:Connect(function() -- Line: 1221  -  Edit
-  02:26:48.418  L1989 [:Connect(]:     tal_reset_box.btn.Activated:Connect(Reset);  -  Edit
-  02:26:48.418  L2131 [:Connect(function]:             v.Activated:Connect(function() -- Line: 1325  -  Edit
-  02:26:48.418  L2131 [:Connect(]:             v.Activated:Connect(function() -- Line: 1325  -  Edit
-  02:26:48.418  L2217 [:Connect(function]:         v.Activated:Connect(function() -- Line: 1362  -  Edit
-  02:26:48.418  L2217 [:Connect(]:         v.Activated:Connect(function() -- Line: 1362  -  Edit
-  02:26:48.418  L2259 [:Connect(]:     v284[1].Activated:Connect(Learn);  -  Edit
-  02:26:48.418  L2260 [:Connect(function]:     v284[2].Activated:Connect(function() -- Line: 1374  -  Edit
-  02:26:48.418  L2260 [:Connect(]:     v284[2].Activated:Connect(function() -- Line: 1374  -  Edit
-  02:26:48.418  L2366 [:Connect(function]:         Level.Activated:Connect(function() -- Line: 1442  -  Edit
-  02:26:48.419  L2366 [:Connect(]:         Level.Activated:Connect(function() -- Line: 1442  -  Edit
-  02:26:48.419  L2375 [:Connect(function]:         Stats.Activated:Connect(function() -- Line: 1449  -  Edit
-  02:26:48.419  L2375 [:Connect(]:         Stats.Activated:Connect(function() -- Line: 1449  -  Edit
-  02:26:48.419  L2387 [:Connect(function]:         Profile.Activated:Connect(function() -- Line: 1457  -  Edit
-  02:26:48.419  L2387 [:Connect(]:         Profile.Activated:Connect(function() -- Line: 1457  -  Edit
-  02:26:48.419  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Admin  -  Edit
-  02:26:48.419  CLASS: ModuleScript  -  Edit
-  02:26:48.419  L720 [:Connect(]:     u1:Connect(OnServer);  -  Edit
-  02:26:48.419  L721 [:Connect(function]:     UserInputService.InputBegan:Connect(function(p78, p79) -- Line: 480  -  Edit
-  02:26:48.419  L721 [:Connect(]:     UserInputService.InputBegan:Connect(function(p78, p79) -- Line: 480  -  Edit
-  02:26:48.419  L727 [:Connect(]:     LOCAL_PLAYER:GetAttributeChangedSignal("GroupRank"):Connect(Greet);  -  Edit
-  02:26:48.419  L729 [:Connect(function]:     Players.PlayerRemoving:Connect(function(p80) -- Line: 488  -  Edit
-  02:26:48.419  L729 [:Connect(]:     Players.PlayerRemoving:Connect(function(p80) -- Line: 488  -  Edit
-  02:26:48.419  L768 [:Connect(function]:     ad_target.ad_me.Activated:Connect(function() -- Line: 517  -  Edit
-  02:26:48.419  L768 [:Connect(]:     ad_target.ad_me.Activated:Connect(function() -- Line: 517  -  Edit
-  02:26:48.419  L777 [:Connect(function]:     ad_target.ad_pick.Activated:Connect(function() -- Line: 520  -  Edit
-  02:26:48.419  L777 [:Connect(]:     ad_target.ad_pick.Activated:Connect(function() -- Line: 520  -  Edit
-  02:26:48.419  L813 [:Connect(function]:         u84.Activated:Connect(function() -- Line: 550  -  Edit
-  02:26:48.419  L813 [:Connect(]:         u84.Activated:Connect(function() -- Line: 550  -  Edit
-  02:26:48.419  L828 [:Connect(]:     u3.Run.Activated:Connect(Run);  -  Edit
-  02:26:48.419  L872 [:Connect(function]:         v89.Activated:Connect(function() -- Line: 595  -  Edit
-  02:26:48.419  L872 [:Connect(]:         v89.Activated:Connect(function() -- Line: 595  -  Edit
-  02:26:48.420  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Admin.Form  -  Edit
-  02:26:48.420  CLASS: ModuleScript  -  Edit
-  02:26:48.420  L252 [:Connect(function]:     se_toggle.Activated:Connect(function() -- Line: 176  -  Edit
-  02:26:48.420  L252 [:Connect(]:     se_toggle.Activated:Connect(function() -- Line: 176  -  Edit
-  02:26:48.420  L287 [:Connect(function]:         u51:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 208  -  Edit
-  02:26:48.420  L287 [:Connect(]:         u51:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 208  -  Edit
-  02:26:48.420  L334 [:Connect(function]:         u53.FocusLost:Connect(function() -- Line: 238  -  Edit
-  02:26:48.420  L334 [:Connect(]:         u53.FocusLost:Connect(function() -- Line: 238  -  Edit
-  02:26:48.420  L373 [:Connect(function]:         u47[1].Activated:Connect(function() -- Line: 261  -  Edit
-  02:26:48.420  L373 [:Connect(]:         u47[1].Activated:Connect(function() -- Line: 261  -  Edit
-  02:26:48.420  L377 [:Connect(function]:         u47[2].Activated:Connect(function() -- Line: 264  -  Edit
-  02:26:48.420  L377 [:Connect(]:         u47[2].Activated:Connect(function() -- Line: 264  -  Edit
-  02:26:48.420  L440 [:Connect(function]:         u47[1].Activated:Connect(function() -- Line: 297  -  Edit
-  02:26:48.420  L440 [:Connect(]:         u47[1].Activated:Connect(function() -- Line: 297  -  Edit
-  02:26:48.420  L460 [:Connect(function]:         u47[2].Activated:Connect(function() -- Line: 300  -  Edit
-  02:26:48.420  L460 [:Connect(]:         u47[2].Activated:Connect(function() -- Line: 300  -  Edit
-  02:26:48.420  L484 [:Connect(function]:             v76.Activated:Connect(function() -- Line: 306  -  Edit
-  02:26:48.420  L484 [:Connect(]:             v76.Activated:Connect(function() -- Line: 306  -  Edit
-  02:26:48.420  L560 [:Connect(]:     u47[2].Activated:Connect(Open);  -  Edit
-  02:26:48.420  L563 [:Connect(]:     v84.Activated:Connect(Open);  -  Edit
-  02:26:48.420  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Admin.Picker  -  Edit
-  02:26:48.420  CLASS: ModuleScript  -  Edit
-  02:26:48.420  L269 [:Connect(]:     p32.ad_pback.Activated:Connect(u1.Close);  -  Edit
-  02:26:48.420  L285 [:Connect(function]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 222  -  Edit
-  02:26:48.420  L285 [:Connect(]:     TextBox:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 222  -  Edit
-  02:26:48.421  L308 [:Connect(function]:         u36.Activated:Connect(function() -- Line: 243  -  Edit
-  02:26:48.421  L308 [:Connect(]:         u36.Activated:Connect(function() -- Line: 243  -  Edit
-  02:26:48.421  L356 [:Connect(function]:             u37.Activated:Connect(function() -- Line: 278  -  Edit
-  02:26:48.421  L356 [:Connect(]:             u37.Activated:Connect(function() -- Line: 278  -  Edit
-  02:26:48.421  L372 [:Connect(function]:             slot.Activated:Connect(function() -- Line: 281  -  Edit
-  02:26:48.421  L372 [:Connect(]:             slot.Activated:Connect(function() -- Line: 281  -  Edit
-  02:26:48.421  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.UIChoice  -  Edit
-  02:26:48.421  CLASS: ModuleScript  -  Edit
-  02:26:48.421  L95 [:Connect(function]:             v12.Activated:Connect(function() -- Line: 77  -  Edit
-  02:26:48.421  L95 [:Connect(]:             v12.Activated:Connect(function() -- Line: 77  -  Edit
-  02:26:48.421  L107 [:Connect(function]:         uc_cols.Activated:Connect(function() -- Line: 84  -  Edit
-  02:26:48.421  L107 [:Connect(]:         uc_cols.Activated:Connect(function() -- Line: 84  -  Edit
-  02:26:48.422  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.SpectralForge  -  Edit
-  02:26:48.422  CLASS: ModuleScript  -  Edit
-  02:26:48.422  L1218 [:Connect(]:     u195.Activated:Connect(Pick);  -  Edit
-  02:26:48.422  L1222 [:Connect(]:             descendant.Activated:Connect(Pick);  -  Edit
-  02:26:48.422  L2770 [:Connect(function]:             v.Activated:Connect(function() -- Line: 1498  -  Edit
-  02:26:48.422  L2770 [:Connect(]:             v.Activated:Connect(function() -- Line: 1498  -  Edit
-  02:26:48.422  L2846 [:Connect(]:     sf_forge.Activated:Connect(u10.Forge);  -  Edit
-  02:26:48.423  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Bank  -  Edit
-  02:26:48.423  CLASS: ModuleScript  -  Edit
-  02:26:48.423  L539 [:Connect(function]:             v88.Activated:Connect(function() -- Line: 297  -  Edit
-  02:26:48.423  L539 [:Connect(]:             v88.Activated:Connect(function() -- Line: 297  -  Edit
-  02:26:48.423  L932 [:Connect(function]:             u127.Activated:Connect(function() -- Line: 520  -  Edit
-  02:26:48.423  L932 [:Connect(]:             u127.Activated:Connect(function() -- Line: 520  -  Edit
-  02:26:48.423  L951 [:Connect(function]:     u7.Search:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 539  -  Edit
-  02:26:48.423  L951 [:Connect(]:     u7.Search:GetPropertyChangedSignal("Text"):Connect(function() -- Line: 539  -  Edit
-  02:26:48.423  L990 [:Connect(function]:         v132.Activated:Connect(function() -- Line: 550  -  Edit
-  02:26:48.423  L990 [:Connect(]:         v132.Activated:Connect(function() -- Line: 550  -  Edit
-  02:26:48.423  L1009 [:Connect(]:     bk_inv.bk_top.bk_store.Activated:Connect(Store);  -  Edit
-  02:26:48.423  L1010 [:Connect(]:     bk_inv.bk_top.bk_storeall.Activated:Connect(StoreAll);  -  Edit
-  02:26:48.423  L1025 [:Connect(function]:     u7.SelRarity.Activated:Connect(function() -- Line: 583  -  Edit
-  02:26:48.423  L1025 [:Connect(]:     u7.SelRarity.Activated:Connect(function() -- Line: 583  -  Edit
-  02:26:48.423  L1029 [:Connect(function]:     u7.SelRank.Activated:Connect(function() -- Line: 584  -  Edit
-  02:26:48.423  L1029 [:Connect(]:     u7.SelRank.Activated:Connect(function() -- Line: 584  -  Edit
-  02:26:48.423  L1033 [:Connect(function]:     game:GetService("UserInputService").InputBegan:Connect(function(u133) -- Line: 586  -  Edit
-  02:26:48.423  L1033 [:Connect(]:     game:GetService("UserInputService").InputBegan:Connect(function(u133) -- Line: 586  -  Edit
-  02:26:48.423  L1106 [:Connect(]:     bk_bank.bk_top.bk_take.Activated:Connect(Take);  -  Edit
-  02:26:48.423  L1112 [:Connect(]:         bk_takeall.Activated:Connect(TakeAll);  -  Edit
-  02:26:48.423  L1115 [:Connect(function]:     u7.Prev.Activated:Connect(function() -- Line: 612  -  Edit
-  02:26:48.423  L1115 [:Connect(]:     u7.Prev.Activated:Connect(function() -- Line: 612  -  Edit
-  02:26:48.423  L1119 [:Connect(function]:     u7.Next.Activated:Connect(function() -- Line: 613  -  Edit
-  02:26:48.423  L1119 [:Connect(]:     u7.Next.Activated:Connect(function() -- Line: 613  -  Edit
-  02:26:48.423  L1123 [:Connect(function]:     GENERAL_EVENT:Connect(function(p139) -- Line: 616  -  Edit
-  02:26:48.424  L1123 [:Connect(]:     GENERAL_EVENT:Connect(function(p139) -- Line: 616  -  Edit
-  02:26:48.424  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.TitanAltar  -  Edit
-  02:26:48.424  CLASS: ModuleScript  -  Edit
-  02:26:48.424  L642 [:Connect(function]:             u107.Activated:Connect(function() -- Line: 399  -  Edit
-  02:26:48.424  L642 [:Connect(]:             u107.Activated:Connect(function() -- Line: 399  -  Edit
-  02:26:48.424  L668 [:Connect(]:     u5.Summon.Activated:Connect(Summon);  -  Edit
-  02:26:48.424  L669 [:Connect(function]:     u5.BuyTickets.Activated:Connect(function() -- Line: 421  -  Edit
-  02:26:48.424  L669 [:Connect(]:     u5.BuyTickets.Activated:Connect(function() -- Line: 421  -  Edit
-  02:26:48.424  L673 [:Connect(function]:     u5.BuyRobux.Activated:Connect(function() -- Line: 422  -  Edit
-  02:26:48.424  L673 [:Connect(]:     u5.BuyRobux.Activated:Connect(function() -- Line: 422  -  Edit
-  02:26:48.424  L677 [:Connect(function]:     window:FindFirstChild("ta_craft", true).Activated:Connect(function() -- Line: 423  -  Edit
-  02:26:48.424  L677 [:Connect(]:     window:FindFirstChild("ta_craft", true).Activated:Connect(function() -- Line: 423  -  Edit
-  02:26:48.424  L685 [:Connect(function]:         ReplicatedStorage:GetAttributeChangedSignal(v):Connect(function() -- Line: 429  -  Edit
-  02:26:48.424  L685 [:Connect(]:         ReplicatedStorage:GetAttributeChangedSignal(v):Connect(function() -- Line: 429  -  Edit
-  02:26:48.424  L734 [:Connect(function]:     u104:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 444  -  Edit
-  02:26:48.424  L734 [:Connect(]:     u104:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 444  -  Edit
-  02:26:48.424  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.DropHistory  -  Edit
-  02:26:48.424  CLASS: ModuleScript  -  Edit
-  02:26:48.424  L239 [:Connect(function]:             v.Activated:Connect(function() -- Line: 192  -  Edit
-  02:26:48.424  L239 [:Connect(]:             v.Activated:Connect(function() -- Line: 192  -  Edit
-  02:26:48.425  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.WeeklyRank  -  Edit
-  02:26:48.425  CLASS: ModuleScript  -  Edit
-  02:26:48.425  L550 [:Connect(function]:                 v88.Activated:Connect(function() -- Line: 355  -  Edit
-  02:26:48.425  L550 [:Connect(]:                 v88.Activated:Connect(function() -- Line: 355  -  Edit
-  02:26:48.425  L1651 [:Connect(function]:     p221.Activated:Connect(function() -- Line: 785  -  Edit
-  02:26:48.425  L1651 [:Connect(]:     p221.Activated:Connect(function() -- Line: 785  -  Edit
-  02:26:48.426  L1699 [:Connect(function]:     u1:Connect(function(p228) -- Line: 808  -  Edit
-  02:26:48.426  L1699 [:Connect(]:     u1:Connect(function(p228) -- Line: 808  -  Edit
-  02:26:48.426  L1941 [:Connect(function]:     u12.This.Activated:Connect(function() -- Line: 850  -  Edit
-  02:26:48.426  L1941 [:Connect(]:     u12.This.Activated:Connect(function() -- Line: 850  -  Edit
-  02:26:48.426  L1945 [:Connect(function]:     u12.Last.Activated:Connect(function() -- Line: 853  -  Edit
-  02:26:48.426  L1945 [:Connect(]:     u12.Last.Activated:Connect(function() -- Line: 853  -  Edit
-  02:26:48.426  L1951 [:Connect(function]:         u12.Play.Activated:Connect(function() -- Line: 857  -  Edit
-  02:26:48.426  L1951 [:Connect(]:         u12.Play.Activated:Connect(function() -- Line: 857  -  Edit
-  02:26:48.426  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.RiftMastery  -  Edit
-  02:26:48.426  CLASS: ModuleScript  -  Edit
-  02:26:48.426  L867 [:Connect(function]:         v.Activated:Connect(function() -- Line: 566  -  Edit
-  02:26:48.426  L867 [:Connect(]:         v.Activated:Connect(function() -- Line: 566  -  Edit
-  02:26:48.426  L879 [:Connect(]:     p111.btn.Activated:Connect(ClaimAll);  -  Edit
-  02:26:48.426  L904 [:Connect(]:     v121.Activated:Connect(ClaimAll);  -  Edit
-  02:26:48.426  L1021 [:Connect(function]:         slot.Activated:Connect(function() -- Line: 704  -  Edit
-  02:26:48.426  L1021 [:Connect(]:         slot.Activated:Connect(function() -- Line: 704  -  Edit
-  02:26:48.427  L1025 [:Connect(function]:         v139.Button.Activated:Connect(function() -- Line: 707  -  Edit
-  02:26:48.427  L1025 [:Connect(]:         v139.Button.Activated:Connect(function() -- Line: 707  -  Edit
-  02:26:48.427  L1066 [:Connect(function]:     v141.Activated:Connect(function() -- Line: 743  -  Edit
-  02:26:48.427  L1066 [:Connect(]:     v141.Activated:Connect(function() -- Line: 743  -  Edit
-  02:26:48.427  L1078 [:Connect(function]:     Kit.Hit(card, 1).Activated:Connect(function() -- Line: 753  -  Edit
-  02:26:48.427  L1078 [:Connect(]:     Kit.Hit(card, 1).Activated:Connect(function() -- Line: 753  -  Edit
-  02:26:48.427  L1273 [:Connect(function]:     Kit.Hit(u6.Info.Chip.Frame, 1).Activated:Connect(function() -- Line: 910  -  Edit
-  02:26:48.427  L1273 [:Connect(]:     Kit.Hit(u6.Info.Chip.Frame, 1).Activated:Connect(function() -- Line: 910  -  Edit
-  02:26:48.427  L1316 [:Connect(function]:     Kit.Hit(ev_road.ev_earn_col.ev_feat, 1).Activated:Connect(function() -- Line: 937  -  Edit
-  02:26:48.427  L1316 [:Connect(]:     Kit.Hit(ev_road.ev_earn_col.ev_feat, 1).Activated:Connect(function() -- Line: 937  -  Edit
-  02:26:48.428  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.Profile  -  Edit
-  02:26:48.428  CLASS: ModuleScript  -  Edit
-  02:26:48.428  L2798 [:Connect(function]:     u17.Compare.Activated:Connect(function() -- Line: 1429  -  Edit
-  02:26:48.428  L2798 [:Connect(]:     u17.Compare.Activated:Connect(function() -- Line: 1429  -  Edit
-  02:26:48.429  L2839 [:Connect(function]:     u17.Copy.Activated:Connect(function() -- Line: 1435  -  Edit
-  02:26:48.429  L2839 [:Connect(]:     u17.Copy.Activated:Connect(function() -- Line: 1435  -  Edit
-  02:26:48.429  L2946 [:Connect(function]:             u462.b:GetPropertyChangedSignal("TextBounds"):Connect(function() -- Line: 1519  -  Edit
-  02:26:48.429  L2946 [:Connect(]:             u462.b:GetPropertyChangedSignal("TextBounds"):Connect(function() -- Line: 1519  -  Edit
-  02:26:48.429  L2972 [:Connect(function]:             v464.Activated:Connect(function() -- Line: 1534  -  Edit
-  02:26:48.429  L2972 [:Connect(]:             v464.Activated:Connect(function() -- Line: 1534  -  Edit
-  02:26:48.429  L2996 [:Connect(]:     u17.Scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(HighlightChip);  -  Edit
-  02:26:48.429  L3013 [:Connect(function]:             v469.Activated:Connect(function() -- Line: 1561  -  Edit
-  02:26:48.429  L3013 [:Connect(]:             v469.Activated:Connect(function() -- Line: 1561  -  Edit
-  02:26:48.429  L3120 [:Connect(]:         p478.Activated:Connect(Go);  -  Edit
-  02:26:48.429  L3125 [:Connect(function]:     p478.InputBegan:Connect(function(p480) -- Line: 1619  -  Edit
-  02:26:48.429  L3125 [:Connect(]:     p478.InputBegan:Connect(function(p480) -- Line: 1619  -  Edit
-  02:26:48.429  L3192 [:Connect(function]:     u1:Connect(function(p486) -- Line: 1665  -  Edit
-  02:26:48.429  L3192 [:Connect(]:     u1:Connect(function(p486) -- Line: 1665  -  Edit
-  02:26:48.429  L3216 [:Connect(function]:     Players.PlayerRemoving:Connect(function(p487) -- Line: 1682  -  Edit
-  02:26:48.429  L3216 [:Connect(]:     Players.PlayerRemoving:Connect(function(p487) -- Line: 1682  -  Edit
-  02:26:48.429  L3226 [:Connect(function]:     UserInputService.InputBegan:Connect(function(u489, p490) -- Line: 1692  -  Edit
-  02:26:48.429  L3226 [:Connect(]:     UserInputService.InputBegan:Connect(function(u489, p490) -- Line: 1692  -  Edit
-  02:26:48.429  L3257 [:Connect(function]:     UserInputService.InputEnded:Connect(function(p493) -- Line: 1716  -  Edit
-  02:26:48.429  L3257 [:Connect(]:     UserInputService.InputEnded:Connect(function(p493) -- Line: 1716  -  Edit
-  02:26:48.430  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.EventAltar  -  Edit
-  02:26:48.430  CLASS: ModuleScript  -  Edit
-  02:26:48.430  L804 [:Connect(function]:             u111.Activated:Connect(function() -- Line: 473  -  Edit
-  02:26:48.430  L804 [:Connect(]:             u111.Activated:Connect(function() -- Line: 473  -  Edit
-  02:26:48.430  L830 [:Connect(function]:     u4.BuyTickets.Activated:Connect(function() -- Line: 494  -  Edit
-  02:26:48.430  L830 [:Connect(]:     u4.BuyTickets.Activated:Connect(function() -- Line: 494  -  Edit
-  02:26:48.430  L834 [:Connect(function]:     u4.BuyRobux.Activated:Connect(function() -- Line: 495  -  Edit
-  02:26:48.430  L834 [:Connect(]:     u4.BuyRobux.Activated:Connect(function() -- Line: 495  -  Edit
-  02:26:48.430  L838 [:Connect(function]:     GENERAL_EVENT:Connect(function(p115) -- Line: 497  -  Edit
-  02:26:48.430  L838 [:Connect(]:     GENERAL_EVENT:Connect(function(p115) -- Line: 497  -  Edit
-  02:26:48.430  L855 [:Connect(function]:     u108:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 507  -  Edit
-  02:26:48.430  L855 [:Connect(]:     u108:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 507  -  Edit
-  02:26:48.432  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NewUI.Screens.SkillTree  -  Edit
-  02:26:48.432  CLASS: ModuleScript  -  Edit
-  02:26:48.432  L1160 [:Connect(function]:                     v159.Activated:Connect(function() -- Line: 603  -  Edit
-  02:26:48.432  L1160 [:Connect(]:                     v159.Activated:Connect(function() -- Line: 603  -  Edit
-  02:26:48.432  L1295 [:Connect(function]:         u182.hit.Activated:Connect(function() -- Line: 690  -  Edit
-  02:26:48.432  L1295 [:Connect(]:         u182.hit.Activated:Connect(function() -- Line: 690  -  Edit
-  02:26:48.432  L1312 [:Connect(function]:         hit.Activated:Connect(function() -- Line: 703  -  Edit
-  02:26:48.432  L1312 [:Connect(]:         hit.Activated:Connect(function() -- Line: 703  -  Edit
-  02:26:48.432  L1333 [:Connect(function]:     u7.Reset.Activated:Connect(function() -- Line: 718  -  Edit
-  02:26:48.432  L1333 [:Connect(]:     u7.Reset.Activated:Connect(function() -- Line: 718  -  Edit
-  02:26:48.432  L1408 [:Connect(function]:     u190.InputBegan:Connect(function(p192) -- Line: 750  -  Edit
-  02:26:48.432  L1408 [:Connect(]:     u190.InputBegan:Connect(function(p192) -- Line: 750  -  Edit
-  02:26:48.432  L1506 [:Connect(function]:     u190.InputEnded:Connect(function(p207) -- Line: 786  -  Edit
-  02:26:48.432  L1506 [:Connect(]:     u190.InputEnded:Connect(function(p207) -- Line: 786  -  Edit
-  02:26:48.432  L1512 [:Connect(]:     u190.MouseLeave:Connect(Stop);  -  Edit
-  02:26:48.432  L1565 [:Connect(function]:     u7.Learn.Activated:Connect(function() -- Line: 820  -  Edit
-  02:26:48.432  L1565 [:Connect(]:     u7.Learn.Activated:Connect(function() -- Line: 820  -  Edit
-  02:26:48.433  L1655 [:Connect(function]:     u7.Refund.Activated:Connect(function() -- Line: 847  -  Edit
-  02:26:48.433  L1655 [:Connect(]:     u7.Refund.Activated:Connect(function() -- Line: 847  -  Edit
-  02:26:48.433  L2319 [:Connect(function]:             u20.Toggles.RightHit.Activated:Connect(function() -- Line: 1080  -  Edit
-  02:26:48.433  L2319 [:Connect(]:             u20.Toggles.RightHit.Activated:Connect(function() -- Line: 1080  -  Edit
-  02:26:48.433  L2327 [:Connect(function]:             u20.Toggles.LeftHit.Activated:Connect(function() -- Line: 1086  -  Edit
-  02:26:48.433  L2327 [:Connect(]:             u20.Toggles.LeftHit.Activated:Connect(function() -- Line: 1086  -  Edit
-  02:26:48.433  L3484 [:Connect(function]:     u439.Activated:Connect(function() -- Line: 1583  -  Edit
-  02:26:48.433  L3484 [:Connect(]:     u439.Activated:Connect(function() -- Line: 1583  -  Edit
-  02:26:48.433  L3568 [:Connect(]:             v449.Activated:Connect(v);  -  Edit
-  02:26:48.433  L3582 [:Connect(function]:         Profile.Activated:Connect(function() -- Line: 1620  -  Edit
-  02:26:48.433  L3582 [:Connect(]:         Profile.Activated:Connect(function() -- Line: 1620  -  Edit
-  02:26:48.433  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.DungeonMarker  -  Edit
-  02:26:48.433  CLASS: LocalScript  -  Edit
-  02:26:48.433  L288 [:Connect(function]:     u2.ChildAdded:Connect(function(p19) -- Line: 210  -  Edit
-  02:26:48.433  L288 [:Connect(]:     u2.ChildAdded:Connect(function(p19) -- Line: 210  -  Edit
-  02:26:48.433  L292 [:Connect(function]:     u2.ChildRemoved:Connect(function(p20) -- Line: 213  -  Edit
-  02:26:48.433  L292 [:Connect(]:     u2.ChildRemoved:Connect(function(p20) -- Line: 213  -  Edit
-  02:26:48.433  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.CauldronMeter  -  Edit
-  02:26:48.433  CLASS: LocalScript  -  Edit
-  02:26:48.433  L135 [:Connect(]: CollectionService:GetInstanceAddedSignal("SeasonCauldronBoard"):Connect(Track);  -  Edit
-  02:26:48.433  L138 [:Connect(]:     ReplicatedStorage:GetAttributeChangedSignal(v):Connect(FillAll);  -  Edit
-  02:26:48.433  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.LuaSoulEater  -  Edit
-  02:26:48.433  CLASS: LocalScript  -  Edit
-  02:26:48.433  L198 [:Connect(function]: CollectionService:GetInstanceAddedSignal("LuaSoulEater"):Connect(function(p39) -- Line: 178  -  Edit
-  02:26:48.433  L198 [:Connect(]: CollectionService:GetInstanceAddedSignal("LuaSoulEater"):Connect(function(p39) -- Line: 178  -  Edit
-  02:26:48.433  L202 [:Connect(]: CollectionService:GetInstanceRemovedSignal("LuaSoulEater"):Connect(Unregister);  -  Edit
-  02:26:48.433  L203 [:Connect(function]: RunService.RenderStepped:Connect(function(p40) -- Line: 183  -  Edit
-  02:26:48.433  L203 [:Connect(]: RunService.RenderStepped:Connect(function(p40) -- Line: 183  -  Edit
-  02:26:48.434  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.EclipseCeu  -  Edit
-  02:26:48.434  CLASS: LocalScript  -  Edit
-  02:26:48.434  L138 [:Connect(function]: CollectionService:GetInstanceAddedSignal("EclipseCeu"):Connect(function(p21) -- Line: 140  -  Edit
-  02:26:48.434  L138 [:Connect(]: CollectionService:GetInstanceAddedSignal("EclipseCeu"):Connect(function(p21) -- Line: 140  -  Edit
-  02:26:48.434  L142 [:Connect(]: CollectionService:GetInstanceRemovedSignal("EclipseCeu"):Connect(Unregister);  -  Edit
-  02:26:48.434  L148 [:Connect(function]: CollectionService:GetInstanceAddedSignal("CeuFade"):Connect(function(p22) -- Line: 148  -  Edit
-  02:26:48.434  L148 [:Connect(]: CollectionService:GetInstanceAddedSignal("CeuFade"):Connect(function(p22) -- Line: 148  -  Edit
-  02:26:48.434  L152 [:Connect(]: CollectionService:GetInstanceRemovedSignal("CeuFade"):Connect(Unregister);  -  Edit
-  02:26:48.434  L153 [:Connect(function]: RunService.RenderStepped:Connect(function(p23) -- Line: 153  -  Edit
-  02:26:48.434  L153 [:Connect(]: RunService.RenderStepped:Connect(function(p23) -- Line: 153  -  Edit
-  02:26:48.434  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.EventFollow  -  Edit
-  02:26:48.434  CLASS: LocalScript  -  Edit
-  02:26:48.434  L99 [:Connect(function]: ReplicatedStorage:GetAttributeChangedSignal("Dungeon"):Connect(function() -- Line: 81  -  Edit
-  02:26:48.434  L99 [:Connect(]: ReplicatedStorage:GetAttributeChangedSignal("Dungeon"):Connect(function() -- Line: 81  -  Edit
-  02:26:48.434  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.UpdateHandler  -  Edit
-  02:26:48.434  CLASS: LocalScript  -  Edit
-  02:26:48.434  L17 [ReferenceBridge("GENERAL_EVENT")]: local u1 = require(ReplicatedStorage.BridgeNet2).ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.434  L327 [:Connect(function]: LocalPlayer:GetAttributeChangedSignal("ActiveMount"):Connect(function() -- Line: 246  -  Edit
-  02:26:48.434  L327 [:Connect(]: LocalPlayer:GetAttributeChangedSignal("ActiveMount"):Connect(function() -- Line: 246  -  Edit
-  02:26:48.434  L394 [:Connect(function]:     Frame:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 293  -  Edit
-  02:26:48.434  L394 [:Connect(]:     Frame:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 293  -  Edit
-  02:26:48.434  L429 [:Connect(function]:     Hud.Activated:Connect(function() -- Line: 316  -  Edit
-  02:26:48.434  L429 [:Connect(]:     Hud.Activated:Connect(function() -- Line: 316  -  Edit
-  02:26:48.434  L519 [:Connect(function]:     u41 = Frame:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 376  -  Edit
-  02:26:48.435  L519 [:Connect(]:     u41 = Frame:GetPropertyChangedSignal("Visible"):Connect(function() -- Line: 376  -  Edit
-  02:26:48.435  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.ClassicEvents  -  Edit
-  02:26:48.435  CLASS: LocalScript  -  Edit
-  02:26:48.435  L19 [ReferenceBridge("GENERAL_EVENT")]: local v1 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.435  L318 [:Connect(function]: v1:Connect(function(p29) -- Line: 226  -  Edit
-  02:26:48.435  L318 [:Connect(]: v1:Connect(function(p29) -- Line: 226  -  Edit
-  02:26:48.435  L338 [:Connect(function]: v2:Connect(function(u31) -- Line: 238  -  Edit
-  02:26:48.435  L338 [:Connect(]: v2:Connect(function(u31) -- Line: 238  -  Edit
-  02:26:48.436  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.NoviceGuide  -  Edit
-  02:26:48.436  CLASS: LocalScript  -  Edit
-  02:26:48.436  L1897 [:Connect(function]:     RunService.RenderStepped:Connect(function(u209) -- Line: 1211  -  Edit
-  02:26:48.436  L1897 [:Connect(]:     RunService.RenderStepped:Connect(function(u209) -- Line: 1211  -  Edit
-  02:26:48.436  L1921 [:Connect(]:     LocalPlayer:GetAttributeChangedSignal("QuestGuide"):Connect(Poke);  -  Edit
-  02:26:48.437  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.GuildBase  -  Edit
-  02:26:48.437  CLASS: LocalScript  -  Edit
-  02:26:48.437  L15 [ReferenceBridge("GENERAL_EVENT")]: local u1 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
-  02:26:48.437  L2427 [:Connect(]: u1:Connect(OnServer);  -  Edit
-  02:26:48.437  L2428 [:Connect(function]: u8.Base.Pieces.ChildAdded:Connect(function(p216) -- Line: 1213  -  Edit
-  02:26:48.437  L2428 [:Connect(]: u8.Base.Pieces.ChildAdded:Connect(function(p216) -- Line: 1213  -  Edit
-  02:26:48.437  L2438 [:Connect(function]: u8.Base.Pieces.ChildRemoved:Connect(function(p217) -- Line: 1220  -  Edit
-  02:26:48.437  L2438 [:Connect(]: u8.Base.Pieces.ChildRemoved:Connect(function(p217) -- Line: 1220  -  Edit
-  02:26:48.437  L2462 [:Connect(]: u8.Base.Rooms.ChildAdded:Connect(RoomsChanged);  -  Edit
-  02:26:48.437  L2463 [:Connect(]: u8.Base.Rooms.ChildRemoved:Connect(RoomsChanged);  -  Edit
-  02:26:48.437  L2464 [:Connect(function]: u8.Base:GetAttributeChangedSignal("GBSize"):Connect(function() -- Line: 1240  -  Edit
-  02:26:48.437  L2464 [:Connect(]: u8.Base:GetAttributeChangedSignal("GBSize"):Connect(function() -- Line: 1240  -  Edit
-  02:26:48.437  L2468 [:Connect(]: UserInputService.InputBegan:Connect(OnInput);  -  Edit
-  02:26:48.437  L2469 [:Connect(]: UserInputService.TouchTap:Connect(OnTap);  -  Edit
-  02:26:48.437  L2470 [:Connect(function]: game:GetService("ProximityPromptService").PromptTriggered:Connect(function(p218) -- Line: 1246  -  Edit
-  02:26:48.438  L2470 [:Connect(]: game:GetService("ProximityPromptService").PromptTriggered:Connect(function(p218) -- Line: 1246  -  Edit
-  02:26:48.438  L2483 [:Connect(]: RunService.RenderStepped:Connect(Step);  -  Edit
-  02:26:48.438  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.GuildBase.Ui  -  Edit
-  02:26:48.438  CLASS: ModuleScript  -  Edit
-  02:26:48.438  L69 [:Connect(]:         p17.Activated:Connect(p18);  -  Edit
-  02:26:48.438  L439 [:Connect(]:                 v84.Activated:Connect(v86);  -  Edit
-  02:26:48.438  L661 [:Connect(]:                 v94.Activated:Connect(v110);  -  Edit
-  02:26:48.438  L825 [:Connect(]:                 v131.Activated:Connect(v133);  -  Edit
-  02:26:48.438  L938 [:Connect(]:                 v140.Activated:Connect(v152);  -  Edit
-  02:26:48.438  L1018 [:Connect(]:                 v159.Activated:Connect(v163);  -  Edit
-  02:26:48.438  L1099 [:Connect(function]:     u174:GetPropertyChangedSignal("Scale"):Connect(function() -- Line: 391  -  Edit
-  02:26:48.438  L1099 [:Connect(]:     u174:GetPropertyChangedSignal("Scale"):Connect(function() -- Line: 391  -  Edit
-  02:26:48.438  L1182 [:Connect(]:         Open.Activated:Connect(Toggle);  -  Edit
-  02:26:48.438  L1240 [:Connect(]:             v182.Activated:Connect(v);  -  Edit
-  02:26:48.438  L1258 [:Connect(]:         v183.Activated:Connect(v184);  -  Edit
-  02:26:48.439  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.GuildBase.Camera  -  Edit
-  02:26:48.439  CLASS: ModuleScript  -  Edit
-  02:26:48.439  L286 [:Connect(]:     table.insert(u3.Connections, RunService.RenderStepped:Connect(Step));  -  Edit
-  02:26:48.439  L292 [:Connect(function]:     table.insert(u3.Connections, UserInputService.TouchPan:Connect(function(p34, p35, p36, p37, p38) -- Line: 192  -  Edit
-  02:26:48.439  L292 [:Connect(]:     table.insert(u3.Connections, UserInputService.TouchPan:Connect(function(p34, p35, p36, p37, p38) -- Line: 192  -  Edit
-  02:26:48.439  L310 [:Connect(function]:     table.insert(u3.Connections, UserInputService.TouchPinch:Connect(function(p41, p42, p43, p44, p45) -- Line: 205  -  Edit
-  02:26:48.439  L310 [:Connect(]:     table.insert(u3.Connections, UserInputService.TouchPinch:Connect(function(p41, p42, p43, p44, p45) -- Line: 205  -  Edit
-  02:26:48.439  L326 [:Connect(function]:     table.insert(u3.Connections, UserInputService.TouchRotate:Connect(function(p47, p48, p49, p50, p51) -- Line: 216  -  Edit
-  02:26:48.439  L326 [:Connect(]:     table.insert(u3.Connections, UserInputService.TouchRotate:Connect(function(p47, p48, p49, p50, p51) -- Line: 216  -  Edit
-  02:26:48.439  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.AdBoards  -  Edit
-  02:26:48.439  CLASS: LocalScript  -  Edit
-  02:26:48.439  L341 [:Connect(]: UserInputService.InputBegan:Connect(Touched);  -  Edit
-  02:26:48.439  L342 [:Connect(]: UserInputService.InputChanged:Connect(Touched);  -  Edit
-  02:26:48.439  L343 [:Connect(function]: Players.LocalPlayer.Idled:Connect(function() -- Line: 250  -  Edit
-  02:26:48.439  L343 [:Connect(]: Players.LocalPlayer.Idled:Connect(function() -- Line: 250  -  Edit
-  02:26:48.439  L349 [:Connect(function]: CollectionService:GetInstanceAddedSignal(AdsInfo.BoardTag):Connect(function(p36) -- Line: 255  -  Edit
-  02:26:48.439  L349 [:Connect(]: CollectionService:GetInstanceAddedSignal(AdsInfo.BoardTag):Connect(function(p36) -- Line: 255  -  Edit
-  02:26:48.439  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.ApexMoves  -  Edit
-  02:26:48.439  CLASS: ModuleScript  -  Edit
-  02:26:48.440  L205 [:Connect(]: RunService.Heartbeat:Connect(Step);  -  Edit
-  02:26:48.440  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.GemFX  -  Edit
-  02:26:48.440  CLASS: LocalScript  -  Edit
-  02:26:48.440  L310 [:Connect(function]: v1:Connect(function(p39) -- Line: 145  -  Edit
-  02:26:48.440  L310 [:Connect(]: v1:Connect(function(p39) -- Line: 145  -  Edit
-  02:26:48.440  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.TalentFX  -  Edit
-  02:26:48.440  CLASS: LocalScript  -  Edit
-  02:26:48.440  L73 [:Connect(function]:         u15:GetAttributeChangedSignal(i):Connect(function() -- Line: 85  -  Edit
-  02:26:48.440  L73 [:Connect(]:         u15:GetAttributeChangedSignal(i):Connect(function() -- Line: 85  -  Edit
-  02:26:48.440  L99 [:Connect(function]: v1:Connect(function(p16) -- Line: 105  -  Edit
-  02:26:48.440  L99 [:Connect(]: v1:Connect(function(p16) -- Line: 105  -  Edit
-  02:26:48.440  L143 [:Connect(function]:     u20.CharacterAdded:Connect(function(p21) -- Line: 95  -  Edit
-  02:26:48.440  L143 [:Connect(]:     u20.CharacterAdded:Connect(function(p21) -- Line: 95  -  Edit
-  02:26:48.440  L154 [:Connect(function]:     v.CharacterAdded:Connect(function(p22) -- Line: 95  -  Edit
-  02:26:48.440  L154 [:Connect(]:     v.CharacterAdded:Connect(function(p22) -- Line: 95  -  Edit
-  02:26:48.440  L160 [:Connect(]: Players.PlayerAdded:Connect(WatchPlayer);  -  Edit
-  02:26:48.440  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.ThirdWeaponHandler  -  Edit
-  02:26:48.440  CLASS: LocalScript  -  Edit
-  02:26:48.440  L17 [:Connect(function]: v1:Connect(function(p3) -- Line: 42  -  Edit
-  02:26:48.440  L17 [:Connect(]: v1:Connect(function(p3) -- Line: 42  -  Edit
-  02:26:48.440  L42 [:Connect(]:     u4.CharacterAdded:Connect(Spawned);  -  Edit
-  02:26:48.440  L56 [:Connect(]: Players.PlayerAdded:Connect(Watch);  -  Edit
-  02:26:48.440  L69 [:Connect(]:     v.CharacterAdded:Connect(v7);  -  Edit
-  02:26:48.440  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.ThirdArtMeter  -  Edit
-  02:26:48.440  CLASS: LocalScript  -  Edit
-  02:26:48.440  L116 [:Connect(]:     u8:GetAttributeChangedSignal(u1):Connect(Show);  -  Edit
-  02:26:48.440  L131 [:Connect(function]:             u8:GetAttributeChangedSignal(u13.Name):Connect(function() -- Line: 117  -  Edit
-  02:26:48.440  L131 [:Connect(]:             u8:GetAttributeChangedSignal(u13.Name):Connect(function() -- Line: 117  -  Edit
-  02:26:48.440  L158 [:Connect(function]: LocalPlayer.CharacterAdded:Connect(function(p17) -- Line: 136  -  Edit
-  02:26:48.441  L158 [:Connect(]: LocalPlayer.CharacterAdded:Connect(function(p17) -- Line: 136  -  Edit
-  02:26:48.441  
-SCRIPT: StarterPlayer.StarterPlayerScripts.PlayerScripts.ForgeHeatFX  -  Edit
-  02:26:48.441  CLASS: LocalScript  -  Edit
-  02:26:48.441  L46 [:Connect(function]:     u2:GetAttributeChangedSignal("ForgeQuench"):Connect(function() -- Line: 53  -  Edit
-  02:26:48.441  L46 [:Connect(]:     u2:GetAttributeChangedSignal("ForgeQuench"):Connect(function() -- Line: 53  -  Edit
-  02:26:48.441  L57 [:Connect(function]:     v:GetAttributeChangedSignal("ForgeQuench"):Connect(function() -- Line: 53  -  Edit
-  02:26:48.441  L57 [:Connect(]:     v:GetAttributeChangedSignal("ForgeQuench"):Connect(function() -- Line: 53  -  Edit
-  02:26:48.441  L67 [:Connect(]: Players.PlayerAdded:Connect(WatchPlayer);  -  Edit
-  02:26:48.441  
-SCRIPT: StarterPlayer.StarterCharacterScripts.Animate  -  Edit
-  02:26:48.441  CLASS: LocalScript  -  Edit
-  02:26:48.441  L502 [:Connect(function]: script.ResetAnim.Event:Connect(function() -- Line: 473  -  Edit
-  02:26:48.441  L502 [:Connect(]: script.ResetAnim.Event:Connect(function() -- Line: 473  -  Edit
-  02:26:48.441  
-SCRIPT: StarterPlayer.StarterCharacterScripts.CharacterScripts.IdleHandler  -  Edit
-  02:26:48.441  CLASS: LocalScript  -  Edit
-  02:26:48.441  L64 [:Connect(function]: u1:WaitForChild("Humanoid"):GetPropertyChangedSignal("MoveDirection"):Connect(function() -- Line: 51  -  Edit
-  02:26:48.441  L64 [:Connect(]: u1:WaitForChild("Humanoid"):GetPropertyChangedSignal("MoveDirection"):Connect(function() -- Line: 51  -  Edit
-  02:26:48.441  L74 [:Connect(function]: UserInputService.InputBegan:Connect(function(p12) -- Line: 64  -  Edit
-  02:26:48.441  L74 [:Connect(]: UserInputService.InputBegan:Connect(function(p12) -- Line: 64  -  Edit
-  02:26:48.441  
-SCRIPT: StarterPlayer.StarterCharacterScripts.CharacterScripts.SwinController  -  Edit
-  02:26:48.441  CLASS: LocalScript  -  Edit
-  02:26:48.441  L25 [:Connect(function]: UserInputService.JumpRequest:Connect(function() -- Line: 37  -  Edit
-  02:26:48.441  L25 [:Connect(]: UserInputService.JumpRequest:Connect(function() -- Line: 37  -  Edit
-  02:26:48.442  
-SCRIPT: StarterPlayer.StarterCharacterScripts.CharacterScripts.proximtDesc  -  Edit
-  02:26:48.442  CLASS: LocalScript  -  Edit
-  02:26:48.442  L3 [:Connect(function]: workspace:GetAttributeChangedSignal("ProximityDelete"):Connect(function() -- Line: 1  -  Edit
-  02:26:48.442  L3 [:Connect(]: workspace:GetAttributeChangedSignal("ProximityDelete"):Connect(function() -- Line: 1  -  Edit
-  02:26:48.442  
-SCRIPT: StarterPlayer.StarterCharacterScripts.CharacterScripts.RangeController  -  Edit
-  02:26:48.442  CLASS: LocalScript  -  Edit
-  02:26:48.442  L82 [:Connect(function]: RunService.Heartbeat:Connect(function(p5) -- Line: 92  -  Edit
-  02:26:48.442  L82 [:Connect(]: RunService.Heartbeat:Connect(function(p5) -- Line: 92  -  Edit
-  02:26:48.442  
-SCRIPT: StarterPlayer.StarterCharacterScripts.CharacterScripts.PumpkinsController  -  Edit
-  02:26:48.442  CLASS: LocalScript  -  Edit
-  02:26:48.442  L37 [:Connect(function]:     u4:GetAttributeChangedSignal(u1):Connect(function() -- Line: 28  -  Edit
-  02:26:48.442  L37 [:Connect(]:     u4:GetAttributeChangedSignal(u1):Connect(function() -- Line: 28  -  Edit
-  02:26:48.442  L45 [:Connect(function]:     v:GetAttributeChangedSignal(u1):Connect(function() -- Line: 28  -  Edit
-  02:26:48.442  L45 [:Connect(]:     v:GetAttributeChangedSignal(u1):Connect(function() -- Line: 28  -  Edit
-  02:26:48.442  L51 [:Connect(]: __Pumps.ChildAdded:Connect(Watch);  -  Edit
-  02:26:48.442  
-========== SCAN 9 COMPLETE ==========  -  Edit
-  02:26:48.442  Scripts with matching lines: 373  -  Edit
-  02:26:48.442  Read-only source inspection.  -  Edit
+print("\n========== SCAN 11 COMPLETE ==========")
+print("No modules were required; no remotes were called.")  -  Studio
+  02:31:38.336  
+========== ROOT: ServerScriptService ==========  -  Edit
+  02:31:38.336  
+========== ROOT: ServerStorage ==========  -  Edit
+  02:31:38.336  
+========== ROOT: ReplicatedStorage ==========  -  Edit
+  02:31:38.343  OBJECT: ReplicatedStorage.InfiniteMath | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 76475  -  Edit
+  02:31:38.343    L4: local Suffixes = require(script_Values.Suffixes);  -  Edit
+  02:31:38.343    L5: local FullNames = require(script_Values.FullNames);  -  Edit
+  02:31:38.343    L46: - require unknown modules  -  Edit
+  02:31:38.343    L103: 			"general_event", "enemy_event", "pet_event",  -  Edit
+  02:31:38.343    L104: 			"fireserver", "invokeserver", "onserverevent",  -  Edit
+  02:31:38.343    L2814:         error("InfiniteMath.min requires at least 1 argument.");  -  Edit
+  02:31:38.343    L2945:         error("InfiniteMath.max requires at least 1 argument.");  -  Edit
+  02:31:38.348  OBJECT: ReplicatedStorage.BridgeNet2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 11635  -  Edit
+  02:31:38.348    L6: local script_Jolt = require(script.Jolt);  -  Edit
+  02:31:38.348    L422: function v9.ReferenceBridge(p72) -- Line: 279  -  Edit
+  02:31:38.348    L425:         error("[BridgeNet2] ReferenceBridge expects a string name", 2);  -  Edit
+  02:31:38.348    L460:     v75 = v9.ReferenceBridge;  -  Edit
+  02:31:38.348    L471:     v76 = v9.ReferenceBridge;  -  Edit
+  02:31:38.348  OBJECT: ReplicatedStorage.BridgeNet2.Jolt | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 969  -  Edit
+  02:31:38.348    L7: local u4 = require("@self/Client");  -  Edit
+  02:31:38.348    L8: local u5 = require("@self/Server");  -  Edit
+  02:31:38.348    L10: function v1.ReferenceBridge(p6: string) -- Line: 44  -  Edit
+  02:31:38.348    L20:     error("Jolt.ReferenceBridge can only be used on the server or the client.");  -  Edit
+  02:31:38.348  OBJECT: ReplicatedStorage.BridgeNet2.Jolt.Bridge | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 11855  -  Edit
+  02:31:38.348    L5: local u1 = require("./Utils/Buffers");  -  Edit
+  02:31:38.348    L6: local u2 = require("./Utils/Remotes");  -  Edit
+  02:31:38.348  OBJECT: ReplicatedStorage.BridgeNet2.Jolt.Client | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6841  -  Edit
+  02:31:38.348    L5: local u2 = require("./Utils/Buffers");  -  Edit
+  02:31:38.348    L6: local u3 = require("./Utils/Remotes");  -  Edit
+  02:31:38.348    L7: local u4 = require("./Utils/Signal");  -  Edit
+  02:31:38.349    L8: local u5 = require("./Bridge");  -  Edit
+  02:31:38.349  OBJECT: ReplicatedStorage.BridgeNet2.Jolt.Server | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 17945  -  Edit
+  02:31:38.349    L6: local u2 = require("./Utils/Buffers");  -  Edit
+  02:31:38.349    L7: local u3 = require("./Utils/Remotes");  -  Edit
+  02:31:38.349    L8: local u4 = require("./Utils/Signal");  -  Edit
+  02:31:38.349    L9: local u5 = require("./Bridge");  -  Edit
+  02:31:38.349    L373:     u7 = u12.OnServerEvent:Connect(onEvent);  -  Edit
+  02:31:38.349    L374:     u8 = u13.OnServerEvent:Connect(onEvent);  -  Edit
+  02:31:38.355  OBJECT: ReplicatedStorage.Indexer.UpdateLogs | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 385662  -  Edit
+  02:31:38.355    L21: local APEX_SCREEN = require(game:GetService("ReplicatedStorage").Indexer.Achievements).APEX_SCREEN;  -  Edit
+  02:31:38.355    L22: local _ = require(game:GetService("ReplicatedStorage").Indexer.ReleaseInfo).LastNewIsland or 39;  -  Edit
+  02:31:38.356  OBJECT: ReplicatedStorage.Indexer.ProductInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 86912  -  Edit
+  02:31:38.356    L2524: for i, v in next, require(game.ReplicatedStorage.Indexer.SkinBundles) do  -  Edit
+  02:31:38.369  OBJECT: ReplicatedStorage.Indexer.QuestsInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 734579  -  Edit
+  02:31:38.369    L4:     return require(game:GetService("ReplicatedStorage").Indexer.DragonCast);  -  Edit
+  02:31:38.369    L18:     local Release = require(game:GetService("ReplicatedStorage").SharedModules.Release);  -  Edit
+  02:31:38.369  OBJECT: ReplicatedStorage.Indexer.BasicInfos | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 21501  -  Edit
+  02:31:38.369    L952: for i = 1, require(game.ReplicatedStorage:WaitForChild("Indexer"):WaitForChild("BalanceInfo")).MaxDG do  -  Edit
+  02:31:38.370  OBJECT: ReplicatedStorage.Indexer.BalanceInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 46568  -  Edit
+  02:31:38.370    L1973: require(game:GetService("ReplicatedStorage").Indexer.ReleaseCaps).Apply(v1, "MaxRebirth", { {  -  Edit
+  02:31:38.373  OBJECT: ReplicatedStorage.Indexer.PetsInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 169364  -  Edit
+  02:31:38.373    L4:     return require(game:GetService("ReplicatedStorage").Indexer.DragonCast);  -  Edit
+  02:31:38.373    L4095:             Max = require(game:GetService("ReplicatedStorage").Indexer.BalanceInfo).AwakenedMaxRank  -  Edit
+  02:31:38.373    L6180:     ReleaseCaps = require(ReleaseCaps);  -  Edit
+  02:31:38.373    L6212:     return require(Indexer.IslandLevels);  -  Edit
+  02:31:38.373    L6216:     ReleaseCaps2 = require(ReleaseCaps2);  -  Edit
+  02:31:38.374    L6248:     return require(game:GetService("ReplicatedStorage").Indexer.CelestialHost);  -  Edit
+  02:31:38.378  OBJECT: ReplicatedStorage.Indexer.EnemyInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 208192  -  Edit
+  02:31:38.378    L4:     return require(game:GetService("ReplicatedStorage").Indexer.DragonCast);  -  Edit
+  02:31:38.378    L8914:     return require(game:GetService("ReplicatedStorage").Indexer.IslandWorldBosses);  -  Edit
+  02:31:38.379  OBJECT: ReplicatedStorage.Indexer.MapInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 91324  -  Edit
+  02:31:38.379    L4:     return require(game:GetService("ReplicatedStorage").Indexer.DragonCast);  -  Edit
+  02:31:38.379    L18:     return require(game:GetService("ReplicatedStorage").Indexer.IslandWorldBosses);  -  Edit
+  02:31:38.381  OBJECT: ReplicatedStorage.Indexer.ItemsInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 64577  -  Edit
+  02:31:38.381    L3: local ProductInfo = require(game.ReplicatedStorage.Indexer.ProductInfo);  -  Edit
+  02:31:38.381    L2089: local GemsInfo = require(game.ReplicatedStorage.Indexer.GemsInfo);  -  Edit
+  02:31:38.381    L2090: local Info = require(game.ReplicatedStorage.Indexer.StatsInfo).Info;  -  Edit
+  02:31:38.386  OBJECT: ReplicatedStorage.Indexer.WeaponsInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 259779  -  Edit
+  02:31:38.386    L4: local WeaponsInfo2 = require(ReplicatedStorage:WaitForChild("Indexer"):WaitForChild("WeaponsInfo2"));  -  Edit
+  02:31:38.393  OBJECT: ReplicatedStorage.Indexer.DungeonInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 136996  -  Edit
+  02:31:38.393    L4:     return require(game:GetService("ReplicatedStorage").Indexer.DragonCast);  -  Edit
+  02:31:38.393    L16:     return require(game:GetService("ReplicatedStorage").Indexer.IslandWorldBosses);  -  Edit
+  02:31:38.394  OBJECT: ReplicatedStorage.Indexer.EnchantsInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3140  -  Edit
+  02:31:38.394    L55:         Require = {  -  Edit
+  02:31:38.395  OBJECT: ReplicatedStorage.Indexer.GuildInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 41215  -  Edit
+  02:31:38.395    L493:             Requires = {},  -  Edit
+  02:31:38.395    L504:             Requires = {},  -  Edit
+  02:31:38.395    L515:             Requires = {  -  Edit
+  02:31:38.395    L530:             Requires = {  -  Edit
+  02:31:38.395    L547:             Requires = {  -  Edit
+  02:31:38.395    L564:             Requires = {  -  Edit
+  02:31:38.395    L583:             Requires = {  -  Edit
+  02:31:38.395    L599:             Requires = {  -  Edit
+  02:31:38.396    L1258: function u11.UpgradeRequirement(p33, p34, p35, p36) -- Line: 713  -  Edit
+  02:31:38.396    L1302: local ReleaseCaps = require(game:GetService("ReplicatedStorage").Indexer.ReleaseCaps);  -  Edit
+  02:31:38.396  OBJECT: ReplicatedStorage.Indexer.CastleInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 36166  -  Edit
+  02:31:38.396    L1390: require(game:GetService("ReplicatedStorage").Indexer.ReleaseCaps).Apply(v1.Heavenly, "MaxFloor", v4);  -  Edit
+  02:31:38.398  OBJECT: ReplicatedStorage.Indexer.SkinsInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5619  -  Edit
+  02:31:38.398    L157: for _, v in next, require(game.ReplicatedStorage.Indexer.SkinBundles) do  -  Edit
+  02:31:38.398    L163: local PetsInfo = require(game.ReplicatedStorage.Indexer.PetsInfo);  -  Edit
+  02:31:38.398    L164: local WeaponsInfo = require(game.ReplicatedStorage.Indexer.WeaponsInfo);  -  Edit
+  02:31:38.401  OBJECT: ReplicatedStorage.Indexer.TitleInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 168384  -  Edit
+  02:31:38.401    L4320: local MapInfo = require(game.ReplicatedStorage.Indexer.MapInfo);  -  Edit
+  02:31:38.401    L4321: local Blocks = require(game.ReplicatedStorage.Indexer.ReleaseInfo).Blocks;  -  Edit
+  02:31:38.401    L4480: local IndexTitles = require(game.ReplicatedStorage.Indexer.IndexTitles);  -  Edit
+  02:31:38.401    L4499: local SecretTitles = require(game.ReplicatedStorage.Indexer.SecretTitles);  -  Edit
+  02:31:38.401    L4503:     return not require(game.ReplicatedStorage.SharedModules.Release).IsOpen("SecretTitles");  -  Edit
+  02:31:38.404  OBJECT: ReplicatedStorage.Indexer.Recipes | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 161751  -  Edit
+  02:31:38.404    L730:         Requires = {  -  Edit
+  02:31:38.405    L753:         Requires = {  -  Edit
+  02:31:38.405    L5774:     Requires = {  -  Edit
+  02:31:38.405    L5819:     Requires = {  -  Edit
+  02:31:38.405    L5858:     Requires = {  -  Edit
+  02:31:38.405    L5870: local WeaponArts = require(game:GetService("ReplicatedStorage").Indexer.WeaponArts);  -  Edit
+  02:31:38.405    L5901:         Requires = {  -  Edit
+  02:31:38.405    L5985:     Requires = {  -  Edit
+  02:31:38.405    L6008:     Requires = {  -  Edit
+  02:31:38.405    L6096:     Requires = {  -  Edit
+  02:31:38.405    L6187: local WeaponArts2 = require(game:GetService("ReplicatedStorage").Indexer.WeaponArts);  -  Edit
+  02:31:38.405    L6216:         Requires = {  -  Edit
+  02:31:38.405    L6230:         Requires = {  -  Edit
+  02:31:38.405    L6243:         Requires = {  -  Edit
+  02:31:38.405    L6256:         Requires = {  -  Edit
+  02:31:38.405    L6269:         Requires = {  -  Edit
+  02:31:38.406  OBJECT: ReplicatedStorage.Indexer.WorldBosses | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 37886  -  Edit
+  02:31:38.406    L4:     return require(game:GetService("ReplicatedStorage").Indexer.DragonCast);  -  Edit
+  02:31:38.406    L15: local PityScale = require(game:GetService("ReplicatedStorage").Indexer.PityScale);  -  Edit
+  02:31:38.406    L1223:     return require(game:GetService("ReplicatedStorage").Indexer.IslandWorldBosses);  -  Edit
+  02:31:38.408  OBJECT: ReplicatedStorage.Indexer.KeyDungeons | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 141351  -  Edit
+  02:31:38.408    L4:     return require(game:GetService("ReplicatedStorage").Indexer.DragonCast);  -  Edit
+  02:31:38.408    L31: local Pity = require(game:GetService("ReplicatedStorage").Indexer.RaidDrops).Manor.AlucardRoll.Pity;  -  Edit
+  02:31:38.408    L32: local v3 = require(game:GetService("ReplicatedStorage").Indexer.RaidDrops).MetaOn == true;  -  Edit
+  02:31:38.417  OBJECT: ReplicatedStorage.Indexer.BattlePass | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 582972  -  Edit
+  02:31:38.417    L3: local OldBP = require(script.Parent.OldBP);  -  Edit
+  02:31:38.417    L17:         Battle14 = require(script.Parent.Battle14),  -  Edit
+  02:31:38.417  OBJECT: ReplicatedStorage.Indexer.ExpeditionsInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 12770  -  Edit
+  02:31:38.418    L4: local MapInfo = require(ReplicatedStorage.Indexer.MapInfo);  -  Edit
+  02:31:38.418    L5: local Blocks = require(ReplicatedStorage.Indexer.ReleaseInfo).Blocks;  -  Edit
+  02:31:38.418    L131:             MinRequiredDamage = 100000,  -  Edit
+  02:31:38.418    L164:             MinRequiredDamage = 200000,  -  Edit
+  02:31:38.418    L202:             MinRequiredDamage = 350000,  -  Edit
+  02:31:38.418    L240:             MinRequiredDamage = 500000,  -  Edit
+  02:31:38.418    L278:             MinRequiredDamage = 800000,  -  Edit
+  02:31:38.418    L317:             MinRequiredDamage = 1200000,  -  Edit
+  02:31:38.418    L361:             MinRequiredDamage = 2000000,  -  Edit
+  02:31:38.418  OBJECT: ReplicatedStorage.Indexer.Talents | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 40410  -  Edit
+  02:31:38.418    L48:                 Description = "Reduces the number of hits required for a shadow to activate its ultimate by 1 (from 7 to 6).",  -  Edit
+  02:31:38.418    L56:                 Description = "Reduces the resource cost to craft keys. Requires only 80 Common Dust, 1 Key, and 2 Runes instead of the usual 100 Dust and 3 Runes.",  -  Edit
+  02:31:38.427  OBJECT: ReplicatedStorage.Indexer.AchievementSwitches | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9416  -  Edit
+  02:31:38.427    L354:     local ACHIEVEMENTS = require(ReplicatedStorage.Indexer.Achievements).ACHIEVEMENTS;  -  Edit
+  02:31:38.436  OBJECT: ReplicatedStorage.Indexer.Upgrades | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 554213  -  Edit
+  02:31:38.436    L13810: local ReleaseCaps = require(game:GetService("ReplicatedStorage").Indexer.ReleaseCaps);  -  Edit
+  02:31:38.439  OBJECT: ReplicatedStorage.Indexer.WeaponArts | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 38515  -  Edit
+  02:31:38.439    L1089:         SourceText = "Forge tab; Apex final record required",  -  Edit
+  02:31:38.439    L1118:         SourceText = "Forge tab; Apex final record required",  -  Edit
+  02:31:38.439    L1145:         SourceText = "Forge tab; Apex final record required",  -  Edit
+  02:31:38.443  OBJECT: ReplicatedStorage.Indexer.Achievements | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 221177  -  Edit
+  02:31:38.444    L6162: for _, v in ipairs(require(game:GetService("ReplicatedStorage").Indexer.VeteranVisual).TIERS) do  -  Edit
+  02:31:38.444    L6203: local Gachas = require(Indexer.Gachas).Gachas;  -  Edit
+  02:31:38.444    L6204: local MapInfo = require(Indexer.MapInfo);  -  Edit
+  02:31:38.444    L6205: local ReleaseCaps = require(Indexer.ReleaseCaps);  -  Edit
+  02:31:38.444    L6297: local ReleaseCaps2 = require(game:GetService("ReplicatedStorage").Indexer.ReleaseCaps);  -  Edit
+  02:31:38.444    L6764: local ReleaseCaps3 = require(game:GetService("ReplicatedStorage").Indexer.ReleaseCaps);  -  Edit
+  02:31:38.444    L6765: local u67 = require(game:GetService("ReplicatedStorage").Indexer.ReleaseInfo).Blocks.Apex.OpenAll == true;  -  Edit
+  02:31:38.444    L7011: local ReleaseCaps4 = require(game:GetService("ReplicatedStorage").Indexer.ReleaseCaps);  -  Edit
+  02:31:38.444    L7125: require(game:GetService("ReplicatedStorage").Indexer.AchievementSwitches).ApplyAll(u2);  -  Edit
+  02:31:38.455  OBJECT: ReplicatedStorage.Indexer.SettingsMenu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 50102  -  Edit
+  02:31:38.455    L5: local Gachas = require(script_Parent.Gachas);  -  Edit
+  02:31:38.455    L6: local Upgrades = require(script_Parent.Upgrades);  -  Edit
+  02:31:38.455    L7: local ItemsInfo = require(script_Parent.ItemsInfo);  -  Edit
+  02:31:38.455    L8: local MapInfo = require(script_Parent.MapInfo);  -  Edit
+  02:31:38.455    L276:                     local success, result = pcall(require, script.Parent.ApexInsignias);  -  Edit
+  02:31:38.456    L1220:     u28 = u28 or require(script.Parent.ApexVisual);  -  Edit
+  02:31:38.458  OBJECT: ReplicatedStorage.Indexer.SeasonInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 127956  -  Edit
+  02:31:38.458    L4:     return require(game:GetService("ReplicatedStorage").Indexer.DragonCast);  -  Edit
+  02:31:38.458    L7: local PityScale = require(game:GetService("ReplicatedStorage").Indexer.PityScale);  -  Edit
+  02:31:38.458  OBJECT: ReplicatedStorage.Indexer.WeeklyInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 12847  -  Edit
+  02:31:38.458    L4: local TimeTrialBuffs = require(Indexer.TimeTrialBuffs);  -  Edit
+  02:31:38.459  OBJECT: ReplicatedStorage.Indexer.TitleCollections | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3240  -  Edit
+  02:31:38.459    L3: local IndexTitles = require(game:GetService("ReplicatedStorage").Indexer.IndexTitles);  -  Edit
+  02:31:38.460  OBJECT: ReplicatedStorage.Indexer.SpectralForge | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3020  -  Edit
+  02:31:38.460    L3: local PityScale = require(game:GetService("ReplicatedStorage").Indexer.PityScale);  -  Edit
+  02:31:38.460  OBJECT: ReplicatedStorage.Indexer.ReleaseCaps | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1365  -  Edit
+  02:31:38.460    L10:         u1 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.460    L39:                     u1 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.460  OBJECT: ReplicatedStorage.Indexer.WeaponPassives | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5856  -  Edit
+  02:31:38.460    L48:                     v13 = require(script.Parent.PetsInfo);  -  Edit
+  02:31:38.460    L96:             v23 = require(script.Parent.PetsInfo);  -  Edit
+  02:31:38.461  OBJECT: ReplicatedStorage.Indexer.GuideInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 60497  -  Edit
+  02:31:38.461    L4: local QuestsInfo = require(Indexer.QuestsInfo);  -  Edit
+  02:31:38.461    L5: local DgTestInfo = require(Indexer.DgTestInfo);  -  Edit
+  02:31:38.461    L6: local UpdateLogs = require(Indexer.UpdateLogs);  -  Edit
+  02:31:38.461    L7: local DailyRewards = require(Indexer.DailyRewards);  -  Edit
+  02:31:38.461    L8: local StatsInfo = require(Indexer.StatsInfo);  -  Edit
+  02:31:38.461    L9: local Talents = require(Indexer.Talents);  -  Edit
+  02:31:38.461    L10: local BalanceInfo = require(Indexer.BalanceInfo);  -  Edit
+  02:31:38.461    L11: local ReleaseInfo = require(Indexer.ReleaseInfo);  -  Edit
+  02:31:38.461    L12: local KeyDungeons = require(Indexer.KeyDungeons);  -  Edit
+  02:31:38.461    L13: local ItemsInfo = require(Indexer.ItemsInfo);  -  Edit
+  02:31:38.461    L14: local Acessories = require(Indexer.Acessories);  -  Edit
+  02:31:38.461    L15: local MountsInfo = require(Indexer.MountsInfo);  -  Edit
+  02:31:38.461    L16: local OffersInfo = require(Indexer.OffersInfo);  -  Edit
+  02:31:38.461    L17: local LimitBreak = require(Indexer.LimitBreak);  -  Edit
+  02:31:38.461    L18: local NoviceInfo = require(Indexer.NoviceInfo);  -  Edit
+  02:31:38.461    L19: local Achievements = require(Indexer.Achievements);  -  Edit
+  02:31:38.463  OBJECT: ReplicatedStorage.Indexer.NoviceInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 48593  -  Edit
+  02:31:38.463    L6:     return require(ReplicatedStorage:WaitForChild("SharedModules"):WaitForChild("Release"));  -  Edit
+  02:31:38.463  OBJECT: ReplicatedStorage.Indexer.LimitBreak | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 27549  -  Edit
+  02:31:38.463    L4: local BalanceInfo = require(ReplicatedStorage.Indexer.BalanceInfo);  -  Edit
+  02:31:38.463    L595:         u1 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.463    L732:             u1 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.463    L774:         u1 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.463    L843:         u1 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.463    L860:             u1 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.463    L898:             u1 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.463    L963:         u1 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.463    L1004:             u1 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.465  OBJECT: ReplicatedStorage.Indexer.IslandLevels | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 20434  -  Edit
+  02:31:38.465    L4: local MapInfo = require(Indexer.MapInfo);  -  Edit
+  02:31:38.465    L5: local DungeonInfo = require(Indexer.DungeonInfo);  -  Edit
+  02:31:38.466  OBJECT: ReplicatedStorage.Indexer.ApexVisual | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6164  -  Edit
+  02:31:38.466    L4: local ACHIEVEMENTS = require(script.Parent.Achievements).ACHIEVEMENTS;  -  Edit
+  02:31:38.466    L100:     u2 = u2 or require(script.Parent.ApexInsignias);  -  Edit
+  02:31:38.466    L123:     u2 = u2 or require(script.Parent.ApexInsignias);  -  Edit
+  02:31:38.466    L147:     u2 = u2 or require(script.Parent.ApexInsignias);  -  Edit
+  02:31:38.466    L210:     u20 = u20 or require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.466  OBJECT: ReplicatedStorage.Indexer.ApexInsignias | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7751  -  Edit
+  02:31:38.466    L191:     u5 = u5 or require(Indexer:WaitForChild("Achievements")).ACHIEVEMENTS;  -  Edit
+  02:31:38.466    L201:     u5 = u5 or require(Indexer:WaitForChild("Achievements")).ACHIEVEMENTS;  -  Edit
+  02:31:38.467  OBJECT: ReplicatedStorage.Indexer.ProfileInfo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4992  -  Edit
+  02:31:38.467    L4: local Release = require(ReplicatedStorage:WaitForChild("SharedModules"):WaitForChild("Release"));  -  Edit
+  02:31:38.467  OBJECT: ReplicatedStorage.Indexer.RaidShadowFarm | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 563  -  Edit
+  02:31:38.467    L17:     if p4 ~= "Alucard" and p4 ~= "EclipseMadara" or (u2[p5] == nil or not require(game:GetService("ReplicatedStorage").SharedModules.Release).IsOpen("RaidShadowFarm")) then  -  Edit
+  02:31:38.468  OBJECT: ReplicatedStorage.Indexer.RankVisual | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4911  -  Edit
+  02:31:38.468    L3: local WeeklyInfo = require(script.Parent.WeeklyInfo);  -  Edit
+  02:31:38.469  OBJECT: ReplicatedStorage.Indexer.RaidDrops | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 30988  -  Edit
+  02:31:38.469    L3: local BalanceInfo = require(game:GetService("ReplicatedStorage").Indexer.BalanceInfo);  -  Edit
+  02:31:38.469    L7: local PityScale = require(game:GetService("ReplicatedStorage").Indexer.PityScale);  -  Edit
+  02:31:38.469    L769:         return require(game:GetService("ReplicatedStorage").Indexer.SeasonInfo).Get().Relics[u8];  -  Edit
+  02:31:38.469    L868:                     return require(game:GetService("ReplicatedStorage").Indexer.SeasonInfo).Get().Relics[Name];  -  Edit
+  02:31:38.469    L888:     return require(script.Parent.RaidShadowFarm).Resolve(p41, p42, p43, p44);  -  Edit
+  02:31:38.469    L902:         local v49 = require(script.Parent.RaidShadowFarm).Resolve("Alucard", p46, v47, v48);  -  Edit
+  02:31:38.469    L934:             return require(game:GetService("ReplicatedStorage").Indexer.SeasonInfo).Get().Relics[DarkRelic];  -  Edit
+  02:31:38.469    L945:         local Drop = require(script.Parent.SpectralForge).Drop;  -  Edit
+  02:31:38.469    L989:         local v62 = require(script.Parent.RaidShadowFarm).Resolve("EclipseMadara", p60, v61, 1);  -  Edit
+  02:31:38.469    L1025:             return require(game:GetService("ReplicatedStorage").Indexer.SeasonInfo).Get().Relics[Relic2];  -  Edit
+  02:31:38.470  OBJECT: ReplicatedStorage.Indexer.IndexTitles | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5247  -  Edit
+  02:31:38.470    L4: local MapInfo = require(ReplicatedStorage.Indexer.MapInfo);  -  Edit
+  02:31:38.470    L5: local AchievementSwitches = require(ReplicatedStorage.Indexer.AchievementSwitches);  -  Edit
+  02:31:38.470    L6: local Blocks = require(ReplicatedStorage.Indexer.ReleaseInfo).Blocks;  -  Edit
+  02:31:38.472  OBJECT: ReplicatedStorage.Indexer.SkillTree | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 58060  -  Edit
+  02:31:38.472    L49:         Requires = {},  -  Edit
+  02:31:38.472    L62:         Requires = { "B1" },  -  Edit
+  02:31:38.472    L75:         Requires = { "B1" },  -  Edit
+  02:31:38.472    L91:         Requires = { "B2" },  -  Edit
+  02:31:38.472    L112:         Requires = { "B3" },  -  Edit
+  02:31:38.472    L129:         Requires = { "B4" },  -  Edit
+  02:31:38.472    L142:         Requires = { "B5" },  -  Edit
+  02:31:38.472    L158:         Requires = { "B4", "B5" },  -  Edit
+  02:31:38.472    L178:         Requires = { "B6", "B7", "B8" },  -  Edit
+  02:31:38.472    L194:         Requires = { "B9" },  -  Edit
+  02:31:38.472    L207:         Requires = {},  -  Edit
+  02:31:38.472    L220:         Requires = { "S1" },  -  Edit
+  02:31:38.472    L233:         Requires = { "S1" },  -  Edit
+  02:31:38.472    L249:         Requires = { "S2" },  -  Edit
+  02:31:38.472    L268:         Requires = { "S3" },  -  Edit
+  02:31:38.472    L282:         Requires = { "S4" },  -  Edit
+  02:31:38.472    L295:         Requires = { "S5" },  -  Edit
+  02:31:38.472    L311:         Requires = { "S4", "S5" },  -  Edit
+  02:31:38.472    L330:         Requires = { "S6", "S7", "S8" },  -  Edit
+  02:31:38.472    L346:         Requires = { "S9" },  -  Edit
+  02:31:38.472    L361:         Requires = { "B9" },  -  Edit
+  02:31:38.472    L378:         Requires = { "B10" },  -  Edit
+  02:31:38.472    L399:         Requires = { "B10" },  -  Edit
+  02:31:38.472    L417:         Requires = { "B11" },  -  Edit
+  02:31:38.472    L432:         Requires = { "B12" },  -  Edit
+  02:31:38.472    L450:         Requires = { "B13", "B14" },  -  Edit
+  02:31:38.472    L466:         Requires = { "B15" },  -  Edit
+  02:31:38.472    L481:         Requires = { "B15" },  -  Edit
+  02:31:38.472    L496:         Requires = { "B16", "B17" },  -  Edit
+  02:31:38.472    L515:         Requires = { "B18" },  -  Edit
+  02:31:38.472    L535:         Requires = { "S9" },  -  Edit
+  02:31:38.472    L552:         Requires = { "S10" },  -  Edit
+  02:31:38.472    L572:         Requires = { "S10" },  -  Edit
+  02:31:38.473    L590:         Requires = { "S11" },  -  Edit
+  02:31:38.473    L605:         Requires = { "S12" },  -  Edit
+  02:31:38.473    L623:         Requires = { "S13", "S14" },  -  Edit
+  02:31:38.473    L640:         Requires = { "S15" },  -  Edit
+  02:31:38.473    L655:         Requires = { "S15" },  -  Edit
+  02:31:38.473    L670:         Requires = { "S16", "S17" },  -  Edit
+  02:31:38.473    L689:         Requires = { "S18" },  -  Edit
+  02:31:38.473    L712:         Requires = {},  -  Edit
+  02:31:38.473    L727:         Requires = { "U1" },  -  Edit
+  02:31:38.473    L742:         Requires = { "U1" },  -  Edit
+  02:31:38.473    L759:         Requires = { "U2" },  -  Edit
+  02:31:38.473    L778:         Requires = { "U3" },  -  Edit
+  02:31:38.473    L795:         Requires = { "U4" },  -  Edit
+  02:31:38.473    L810:         Requires = { "U5" },  -  Edit
+  02:31:38.473    L825:         Requires = { "U6" },  -  Edit
+  02:31:38.473    L840:         Requires = { "U7" },  -  Edit
+  02:31:38.473    L856:         Requires = { "U8", "U9" },  -  Edit
+  02:31:38.473    L871:         Requires = { "U10" },  -  Edit
+  02:31:38.473    L887:         Requires = { "U10" },  -  Edit
+  02:31:38.473    L906:         Requires = { "U11", "U12" },  -  Edit
+  02:31:38.473    L1057:             return require(ReplicatedStorage.Indexer.BalanceInfo).MaxRebirth;  -  Edit
+  02:31:38.473    L1164:         return require(ReplicatedStorage.Indexer.CastleInfo).Heavenly.MaxFloor;  -  Edit
+  02:31:38.473    L1320:         u4 = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.473    L1695: local function RequirementsMet(p96, p97, p98) -- Line: 649  -  Edit
+  02:31:38.473    L1697:     local v99 = #p96.Requires == 0;  -  Edit
+  02:31:38.473    L1699:     for _, v in p96.Requires do  -  Edit
+  02:31:38.473    L1709:         for _, v in p96.Requires do  -  Edit
+  02:31:38.473    L1726:     -- upvalues: u2 (copy), u40 (copy), u1 (copy), RequirementsMet (copy)  -  Edit
+  02:31:38.473    L1759:     local v108, v109 = RequirementsMet(v105, v107, p102);  -  Edit
+  02:31:38.473    L1787:     -- upvalues: u2 (copy), u40 (copy), u1 (copy), RequirementsMet (copy)  -  Edit
+  02:31:38.473    L1830:         if not RequirementsMet(v117, table_clone_ret, p112) then  -  Edit
+  02:31:38.473    L1839:     -- upvalues: u2 (copy), u40 (copy), u1 (copy), RequirementsMet (copy)  -  Edit
+  02:31:38.473    L1868:     return v120.Repeatable and (RequirementsMet(v120, v122, p118) and (u1.Points(p118).Free >= v120.Cost and "Available" or (v122[p119] and "Owned" or "NoPoints")) or "Locked") or (v122[p119] and "Owned" or (RequirementsMet(v120, v122, p118) and (u1.Points(p118).Free >= v120.Cost and "Available" or "NoPoints") or "Locked"));  -  Edit
+  02:31:38.473    L1872:     -- upvalues: u1 (copy), u2 (copy), RequirementsMet (copy), u40 (copy)  -  Edit
+  02:31:38.473    L1974:                     if not RequirementsMet(u2[i2], table_clone_ret, p123) then  -  Edit
+  02:31:38.474  OBJECT: ReplicatedStorage.Indexer.FastW12 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3855  -  Edit
+  02:31:38.474    L70:         u5 = u5 or require(game:GetService("ReplicatedStorage").SharedModules.Release);  -  Edit
+  02:31:38.474  OBJECT: ReplicatedStorage.Indexer.KeyChain | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6757  -  Edit
+  02:31:38.474    L4: local Recipes = require(ReplicatedStorage.Indexer.Recipes);  -  Edit
+  02:31:38.474    L5: local KeyDungeons = require(ReplicatedStorage.Indexer.KeyDungeons);  -  Edit
+  02:31:38.475  OBJECT: ReplicatedStorage.Indexer.RelicSlotSources | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5406  -  Edit
+  02:31:38.475    L4: local ACHIEVEMENTS = require(script_Parent.Achievements).ACHIEVEMENTS;  -  Edit
+  02:31:38.475    L5: local Talents = require(script_Parent.Talents);  -  Edit
+  02:31:38.475    L6: local GuildInfo = require(script_Parent.GuildInfo);  -  Edit
+  02:31:38.476  OBJECT: ReplicatedStorage.SharedModules.BoostModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 25579  -  Edit
+  02:31:38.476    L9: local BoostsInfo = require(Indexer.BoostsInfo);  -  Edit
+  02:31:38.476    L10: local GuildInfo = require(Indexer.GuildInfo);  -  Edit
+  02:31:38.476    L11: require(Indexer.StatsInfo);  -  Edit
+  02:31:38.476    L12: local LimitBreak = require(Indexer.LimitBreak);  -  Edit
+  02:31:38.476    L13: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.476    L14: require(SharedModules.Release);  -  Edit
+  02:31:38.476    L15: local SkillTree = require(Indexer.SkillTree);  -  Edit
+  02:31:38.476    L99:         local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.476    L196:     local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.476    L263:     local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.476    L304:     local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.476    L388:     local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.476    L466:     local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.476    L483:                 local Achievements = require(Indexer.Achievements);  -  Edit
+  02:31:38.476    L502:         local ExpOf = require(Indexer.IndexTitles).ExpOf;  -  Edit
+  02:31:38.476    L579:     local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.476    L650:     local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.476    L690:     local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.476    L716:     local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.476  OBJECT: ReplicatedStorage.SharedModules.RankGate | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5193  -  Edit
+  02:31:38.477    L5: local Release = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.477    L6: local BalanceInfo = require(Indexer.BalanceInfo);  -  Edit
+  02:31:38.477    L7: local BasicInfos = require(Indexer.BasicInfos);  -  Edit
+  02:31:38.477    L8: local ReleaseInfo = require(Indexer.ReleaseInfo);  -  Edit
+  02:31:38.477    L100: function u4.Requirements(p15, p16) -- Line: 126  -  Edit
+  02:31:38.477    L139:     for _, v in ipairs(u4.Requirements(p21, p22)) do  -  Edit
+  02:31:38.477    L175:         return false, "Requirements", v30;  -  Edit
+  02:31:38.477    L190:         if p31 ~= "Requirements" then  -  Edit
+  02:31:38.477    L200:         return string.format("Rank %s requires: %s.", v34, table.concat(v35, ", "));  -  Edit
+  02:31:38.477    L226:     return u4.Requirements(p41, 53);  -  Edit
+  02:31:38.481  OBJECT: ReplicatedStorage.SharedModules.ExtraFunctions | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 178319  -  Edit
+  02:31:38.481    L15: local BridgeNet2 = require(ReplicatedStorage.BridgeNet2);  -  Edit
+  02:31:38.481    L16: local InfiniteMath = require(ReplicatedStorage.InfiniteMath);  -  Edit
+  02:31:38.481    L17: local BoostModule = require(ReplicatedStorage.SharedModules.BoostModule);  -  Edit
+  02:31:38.481    L18: local DataAccess = require(ReplicatedStorage.SharedModules.DataAccess);  -  Edit
+  02:31:38.481    L19: local GearBonus = require(ReplicatedStorage.SharedModules.GearBonus);  -  Edit
+  02:31:38.481    L20: local BalanceInfo = require(Indexer.BalanceInfo);  -  Edit
+  02:31:38.481    L21: local StatsInfo = require(Indexer.StatsInfo);  -  Edit
+  02:31:38.481    L22: local ItemsInfo = require(Indexer.ItemsInfo);  -  Edit
+  02:31:38.481    L23: local Titles = require(Indexer.TitleInfo).Titles;  -  Edit
+  02:31:38.481    L24: local ShadowTier = require(Indexer.ShadowTier);  -  Edit
+  02:31:38.481    L25: local Talents = require(Indexer.Talents);  -  Edit
+  02:31:38.481    L26: local Gachas = require(Indexer.Gachas);  -  Edit
+  02:31:38.481    L27: local BasicInfos = require(Indexer.BasicInfos);  -  Edit
+  02:31:38.481    L28: local AchievementSwitches = require(Indexer.AchievementSwitches);  -  Edit
+  02:31:38.481    L29: local IndexTitles = require(Indexer.IndexTitles);  -  Edit
+  02:31:38.481    L30: local GemsInfo = require(Indexer.GemsInfo);  -  Edit
+  02:31:38.481    L31: local Upgrades = require(Indexer.Upgrades);  -  Edit
+  02:31:38.481    L32: local Acessories = require(Indexer.Acessories);  -  Edit
+  02:31:38.481    L33: local MountsInfo = require(Indexer.MountsInfo);  -  Edit
+  02:31:38.481    L34: local Multiplier = require(ReplicatedStorage.SharedModules.Mounts.Config).Burst.Multiplier;  -  Edit
+  02:31:38.481    L35: local ProductInfo = require(Indexer.ProductInfo);  -  Edit
+  02:31:38.481    L36: local PetsInfo = require(Indexer.PetsInfo);  -  Edit
+  02:31:38.481    L4876:     if ThirdWeapon and require(script.Parent.ThirdWeapon).Allowed(p66) then  -  Edit
+  02:31:38.481    L6144:     for i, v in pairs(require(p280)) do  -  Edit
+  02:31:38.481    L6395:     local CooldownModule = require(ReplicatedStorage.SharedModules.CooldownModule);  -  Edit
+  02:31:38.481    L6396:     local WarnModule = require(ReplicatedStorage.SharedModules.WarnModule);  -  Edit
+  02:31:38.481    L6422:         BridgeNet2.ReferenceBridge("GENERAL_EVENT"):Fire({  -  Edit
+  02:31:38.481    L6502:             BridgeNet2.ReferenceBridge("GENERAL_EVENT"):Fire(v338);  -  Edit
+  02:31:38.481  OBJECT: ReplicatedStorage.SharedModules.PassRules | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7082  -  Edit
+  02:31:38.481    L5: local Release = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.481    L6: local BattlePass = require(Indexer.BattlePass);  -  Edit
+  02:31:38.481    L41:             v8 = require(Indexer.TitleInfo).Titles;  -  Edit
+  02:31:38.481    L45:             v8 = require(Indexer[u2[p7]]);  -  Edit
+  02:31:38.481    L147:             v26 = require(Indexer.TitleInfo).Titles;  -  Edit
+  02:31:38.481    L151:             v26 = require(Indexer[u2[p24]]);  -  Edit
+  02:31:38.483  OBJECT: ReplicatedStorage.SharedModules.WarnModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 69822  -  Edit
+  02:31:38.483    L13: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.483    L14: local ClientData = require(SharedModules.ClientData);  -  Edit
+  02:31:38.483    L15: local UICreation = require(SharedModules.UICreation);  -  Edit
+  02:31:38.483    L16: local UiLayers = require(SharedModules.Others.UiLayers);  -  Edit
+  02:31:38.483    L17: local GenericEffects = require(ReplicatedStorage.Effects.GenericEffects);  -  Edit
+  02:31:38.483    L18: local BoostModule = require(SharedModules.BoostModule);  -  Edit
+  02:31:38.483    L19: local InfiniteMath = require(ReplicatedStorage.InfiniteMath);  -  Edit
+  02:31:38.483    L175:         u5[p24] = require(v25);  -  Edit
+  02:31:38.483    L1283:             u44 = u44 or require(ReplicatedStorage.BridgeNet2).ReferenceBridge("GENERAL_EVENT");  -  Edit
+  02:31:38.484  OBJECT: ReplicatedStorage.SharedModules.PetsService | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10629  -  Edit
+  02:31:38.484    L6: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.484    L7: local BoostModule = require(SharedModules.BoostModule);  -  Edit
+  02:31:38.484    L8: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.484    L9: local ShadowStats = require(ReplicatedStorage.Indexer.ShadowStats);  -  Edit
+  02:31:38.484    L308:         require(game:GetService("ServerStorage").Modules.EnemyModule):RemovePet(p61, p60);  -  Edit
+  02:31:38.485  OBJECT: ReplicatedStorage.SharedModules.WeaponsModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 52495  -  Edit
+  02:31:38.485    L10: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.485    L11: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.485    L12: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.485    L13: local ClientData = require(SharedModules.ClientData);  -  Edit
+  02:31:38.485    L14: local CooldownModule = require(SharedModules.CooldownModule);  -  Edit
+  02:31:38.485    L15: local EnemyLocal = require(SharedModules.Enemies.EnemyLocal);  -  Edit
+  02:31:38.485    L16: local PetsService = require(SharedModules.PetsService);  -  Edit
+  02:31:38.485    L17: local GenericEffects = require(ReplicatedStorage.Effects.GenericEffects);  -  Edit
+  02:31:38.485    L18: local BridgeNet2 = require(ReplicatedStorage.BridgeNet2);  -  Edit
+  02:31:38.485    L19: local WeaponsInfo = require(Indexer.WeaponsInfo);  -  Edit
+  02:31:38.485    L20: local u1 = BridgeNet2.ReferenceBridge("ENEMY_EVENT");  -  Edit
+  02:31:38.485    L1126:     require(SharedModules.WarnModule).Warn({  -  Edit
+  02:31:38.485    L1143:     local PunchAssist = require(Indexer.NoviceInfo).PunchAssist;  -  Edit
+  02:31:38.486    L1156:             require(SharedModules.Pets.PetsController).AutoEnemy(u153);  -  Edit
+  02:31:38.486    L1317:     u10 = u10 or require(SharedModules.ThirdWeaponVisual);  -  Edit
+  02:31:38.487  OBJECT: ReplicatedStorage.SharedModules.DamageFunctions | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 62040  -  Edit
+  02:31:38.487    L10: local InfiniteMath = require(ReplicatedStorage:WaitForChild("InfiniteMath"));  -  Edit
+  02:31:38.487    L11: local BoostModule = require(SharedModules.BoostModule);  -  Edit
+  02:31:38.487    L12: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.487    L13: local GearBonus = require(SharedModules.GearBonus);  -  Edit
+  02:31:38.487    L14: local ForgeRules = require(SharedModules.ForgeRules);  -  Edit
+  02:31:38.487    L15: local ThirdWeapon = require(SharedModules.ThirdWeapon);  -  Edit
+  02:31:38.487    L19:     v3 = require(game:GetService("ServerStorage").Modules.PlayerDataService);  -  Edit
+  02:31:38.487    L24: local BalanceInfo = require(Indexer.BalanceInfo);  -  Edit
+  02:31:38.487    L25: local Info = require(Indexer.StatsInfo).Info;  -  Edit
+  02:31:38.487    L26: local Titles = require(Indexer.TitleInfo).Titles;  -  Edit
+  02:31:38.487    L27: local WeaponsInfo = require(Indexer.WeaponsInfo);  -  Edit
+  02:31:38.487    L28: local PetsInfo = require(Indexer.PetsInfo);  -  Edit
+  02:31:38.487    L29: local ShadowStats = require(Indexer.ShadowStats);  -  Edit
+  02:31:38.487    L30: local Talents = require(Indexer.Talents);  -  Edit
+  02:31:38.487    L31: local Gachas = require(Indexer.Gachas).Gachas;  -  Edit
+  02:31:38.487    L32: local GemsInfo = require(Indexer.GemsInfo);  -  Edit
+  02:31:38.487    L33: local Upgrades = require(Indexer.Upgrades).Upgrades;  -  Edit
+  02:31:38.487    L34: local Acessories = require(Indexer.Acessories);  -  Edit
+  02:31:38.487    L35: local LimitBreak = require(Indexer.LimitBreak);  -  Edit
+  02:31:38.488    L36: local AchievementSwitches = require(Indexer.AchievementSwitches);  -  Edit
+  02:31:38.488    L37: local SkillTree = require(Indexer.SkillTree);  -  Edit
+  02:31:38.488    L38: local CelestialHost = require(Indexer.CelestialHost);  -  Edit
+  02:31:38.488    L2031:     u12 = u12 or require(SharedModules.PetsService);  -  Edit
+  02:31:38.488    L2173:     u13 = u13 or require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.488  OBJECT: ReplicatedStorage.SharedModules.DataAccess | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1957  -  Edit
+  02:31:38.488    L19:     u3 = require(script.Parent.ClientData) or nil;  -  Edit
+  02:31:38.488    L28:         u4 = require(game:GetService("ServerStorage").Modules.PlayerDataService);  -  Edit
+  02:31:38.488    L38:             u4 = require(game:GetService("ServerStorage").Modules.PlayerDataService);  -  Edit
+  02:31:38.488    L62:         u4 = require(game:GetService("ServerStorage").Modules.PlayerDataService);  -  Edit
+  02:31:38.488  OBJECT: ReplicatedStorage.SharedModules.WaveRunClient | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4568  -  Edit
+  02:31:38.488    L7: local ClientData = require(SharedModules.ClientData);  -  Edit
+  02:31:38.488    L8: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.488    L9: local WarnModule = require(SharedModules.WarnModule);  -  Edit
+  02:31:38.488  OBJECT: ReplicatedStorage.SharedModules.PartyClient | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 12605  -  Edit
+  02:31:38.488    L8: local GuiFunctions = require(script_Parent.Others.GuiFunctions);  -  Edit
+  02:31:38.488    L9: local WarnModule = require(script_Parent.WarnModule);  -  Edit
+  02:31:38.488    L10: local GameSounds = require(script_Parent.Others.GameSounds);  -  Edit
+  02:31:38.489  OBJECT: ReplicatedStorage.SharedModules.ClientData | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 20028  -  Edit
+  02:31:38.489    L7: local DataCodec = require(SharedModules:WaitForChild("Others"):WaitForChild("DataCodec"));  -  Edit
+  02:31:38.491  OBJECT: ReplicatedStorage.SharedModules.Release | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 12460  -  Edit
+  02:31:38.491    L5: local ReleaseInfo = require(ReplicatedStorage.Indexer.ReleaseInfo);  -  Edit
+  02:31:38.491  OBJECT: ReplicatedStorage.SharedModules.GearBonus | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3306  -  Edit
+  02:31:38.491    L4: local AccessorySets = require(Indexer.AccessorySets);  -  Edit
+  02:31:38.491    L5: local RelicsInfo = require(Indexer.RelicsInfo);  -  Edit
+  02:31:38.492  OBJECT: ReplicatedStorage.SharedModules.Calendar | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3543  -  Edit
+  02:31:38.492    L5: local Release = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.492    L6: local CalendarInfo = require(Indexer.CalendarInfo);  -  Edit
+  02:31:38.492  OBJECT: ReplicatedStorage.SharedModules.AfkCore | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 17192  -  Edit
+  02:31:38.492    L4: local AfkInfo = require(ReplicatedStorage:WaitForChild("Indexer"):WaitForChild("AfkInfo"));  -  Edit
+  02:31:38.494  OBJECT: ReplicatedStorage.SharedModules.AdminCommands | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 100117  -  Edit
+  02:31:38.494    L6: local PetsInfo = require(Indexer.PetsInfo);  -  Edit
+  02:31:38.494    L7: local WeaponsInfo = require(Indexer.WeaponsInfo);  -  Edit
+  02:31:38.494    L8: local MountsInfo = require(Indexer.MountsInfo);  -  Edit
+  02:31:38.494    L9: local RelicsInfo = require(Indexer.RelicsInfo);  -  Edit
+  02:31:38.494    L10: local Acessories = require(Indexer.Acessories);  -  Edit
+  02:31:38.495    L11: local SkinsInfo = require(Indexer.SkinsInfo);  -  Edit
+  02:31:38.495    L12: local ItemsInfo = require(Indexer.ItemsInfo);  -  Edit
+  02:31:38.495    L13: local WeaponArts = require(Indexer.WeaponArts);  -  Edit
+  02:31:38.495    L14: local Titles = require(Indexer.TitleInfo).Titles;  -  Edit
+  02:31:38.495    L15: local EnchantsInfo = require(Indexer.EnchantsInfo);  -  Edit
+  02:31:38.495    L16: local ShadowEnchants = require(Indexer.ShadowEnchants);  -  Edit
+  02:31:38.495    L17: local Normal = require(Indexer.QuestsInfo).Normal;  -  Edit
+  02:31:38.495    L18: local Gachas = require(Indexer.Gachas).Gachas;  -  Edit
+  02:31:38.495    L19: local ACHIEVEMENTS = require(Indexer.Achievements).ACHIEVEMENTS;  -  Edit
+  02:31:38.495    L20: local Passes = require(Indexer.ProductInfo).Passes;  -  Edit
+  02:31:38.495    L21: local WorldBosses = require(Indexer.WorldBosses);  -  Edit
+  02:31:38.495    L22: local BasicInfos = require(Indexer.BasicInfos);  -  Edit
+  02:31:38.495    L23: local BalanceInfo = require(Indexer.BalanceInfo);  -  Edit
+  02:31:38.495    L24: local AdminNewContent = require(script.Parent.AdminNewContent);  -  Edit
+  02:31:38.495    L25: local HouseAdsInfo = require(Indexer.HouseAdsInfo);  -  Edit
+  02:31:38.495    L219:             Required = true,  -  Edit
+  02:31:38.495    L236:             Required = true,  -  Edit
+  02:31:38.495    L1302:                     Required = true  -  Edit
+  02:31:38.495    L2062:                     Required = true,  -  Edit
+  02:31:38.495    L2072:                     Required = true  -  Edit
+  02:31:38.495    L2088:                     Required = true  -  Edit
+  02:31:38.495    L2144:                     Required = true  -  Edit
+  02:31:38.495    L2585:         local Talents = require(Indexer.Talents);  -  Edit
+  02:31:38.495    L3010:     if p126.Required and string_gsub_ret2 == "" then  -  Edit
+  02:31:38.496  OBJECT: ReplicatedStorage.SharedModules.RankGems | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 607  -  Edit
+  02:31:38.496    L4: local Gems = require(ReplicatedStorage.Indexer.BalanceInfo).CurrencyRankMultiplier.Gems;  -  Edit
+  02:31:38.496  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 470  -  Edit
+  02:31:38.496    L3: local Buttons = require(script.Common).Buttons;  -  Edit
+  02:31:38.496    L9:         for i, v in require(child) do  -  Edit
+  02:31:38.496  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Common | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 18888  -  Edit
+  02:31:38.496    L8: local BridgeNet2 = require(ReplicatedStorage.BridgeNet2);  -  Edit
+  02:31:38.496    L9: local InfiniteMath = require(ReplicatedStorage.InfiniteMath);  -  Edit
+  02:31:38.496    L22:     EXTRA_FUNCTIONS = require(SharedModules.ExtraFunctions),  -  Edit
+  02:31:38.496    L23:     GUI_FUNCTIONS = require(SharedModules.Others.GuiFunctions),  -  Edit
+  02:31:38.496    L24:     WARN_MODULES = require(SharedModules.WarnModule),  -  Edit
+  02:31:38.496    L25:     COOLDOWN_MODULES = require(SharedModules.CooldownModule),  -  Edit
+  02:31:38.496    L26:     DAMAGE_FUNCTIONS = require(SharedModules.DamageFunctions),  -  Edit
+  02:31:38.496    L27:     BOOSTS_MODULES = require(SharedModules.BoostModule),  -  Edit
+  02:31:38.496    L28:     MAID = require(SharedModules.Others.Maid),  -  Edit
+  02:31:38.496    L30:     CLIENT_DATA = require(SharedModules.ClientData),  -  Edit
+  02:31:38.496    L31:     DATA_ACCESS = require(SharedModules.DataAccess),  -  Edit
+  02:31:38.496    L32:     GENERAL_EVENT = BridgeNet2.ReferenceBridge("GENERAL_EVENT"),  -  Edit
+  02:31:38.496    L33:     PET_EVENT = BridgeNet2.ReferenceBridge("PET_EVENT"),  -  Edit
+  02:31:38.496    L430:     local GENERAL_EVENT = u16.GENERAL_EVENT;  -  Edit
+  02:31:38.496    L441:     GENERAL_EVENT:Fire(v103);  -  Edit
+  02:31:38.496    L603:     require(SharedModules.UpdateModule);  -  Edit
+  02:31:38.496    L605:     return require(SharedModules.UpdateModule.Systems.CardList).GetList(p150);  -  Edit
+  02:31:38.496    L688: function u16.RequireTickets(p164, p165, p166) -- Line: 818  -  Edit
+  02:31:38.497    L703: function u16.RequireCurrency(p167, p168, p169) -- Line: 835  -  Edit
+  02:31:38.497  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Disabled | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 400  -  Edit
+  02:31:38.497    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.498  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Equipment | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 63877  -  Edit
+  02:31:38.498    L4: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.498    L11: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.498    L14: local Picker = require(script.Parent.Parent.Systems.Picker);  -  Edit
+  02:31:38.498    L15: local PlayerData = require(script.Parent.Parent.Systems.PlayerData);  -  Edit
+  02:31:38.498    L16: local Buffs = require(script.Parent.Parent.Systems.Buffs);  -  Edit
+  02:31:38.498    L17: local Enchants = require(script.Parent.Parent.Systems.Enchants);  -  Edit
+  02:31:38.498    L18: local WeaponStacks = require(script.Parent.Parent.Systems.WeaponStacks);  -  Edit
+  02:31:38.498    L19: local ItemsInfo = require(Common.INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.498    L20: local WeaponsInfo = require(Common.INDEXER_MODULES.WeaponsInfo);  -  Edit
+  02:31:38.498    L21: local BalanceInfo = require(Common.INDEXER_MODULES.BalanceInfo);  -  Edit
+  02:31:38.498    L22: local EnchantsInfo = require(Common.INDEXER_MODULES.EnchantsInfo);  -  Edit
+  02:31:38.498    L23: local RelicsInfo = require(Common.INDEXER_MODULES.RelicsInfo);  -  Edit
+  02:31:38.498    L24: local StatsInfo = require(Common.INDEXER_MODULES.StatsInfo);  -  Edit
+  02:31:38.498    L25: local GemsInfo = require(Common.INDEXER_MODULES.GemsInfo);  -  Edit
+  02:31:38.498    L26: local WeaponArts = require(Common.INDEXER_MODULES.WeaponArts);  -  Edit
+  02:31:38.498    L27: local GemResonance = require(Common.INDEXER_MODULES.GemResonance);  -  Edit
+  02:31:38.498    L28: local Release = require(Common.SHARED_MODULES.Release);  -  Edit
+  02:31:38.498    L94:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.498    L95:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.498    L175:     -- upvalues: PlayerData (copy), Common (copy), Enchants (copy), GetEnchantCost (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.498    L209:             if Common.RequireCurrency("Gems", v42) then  -  Edit
+  02:31:38.498    L210:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.498    L228:             if Common.RequireTickets(v41.Tickets) then  -  Edit
+  02:31:38.498    L229:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.498    L429:     -- upvalues: GENERAL_EVENT (copy), Buttons (copy)  -  Edit
+  02:31:38.498    L430:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.498    L673:         if Common.RequireCurrency("Gems", (GetWeaponUpgradeGems(WeaponsInfo[v149], Attribute))) then  -  Edit
+  02:31:38.498    L676:     elseif p144.Type == "Ticket" and Common.RequireTickets(BalanceInfo.UpgraderWeaponPrice[Attribute].Ticket) then  -  Edit
+  02:31:38.498    L1061:     -- upvalues: Common (copy), u6 (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.498    L1075:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.498    L1347:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.498    L1348:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.499    L1663:             GemsHelp.Text = string.format("You can equip gems in every available slot. Some slots require the weapon to reach a certain rank. Replacing a gem gives the old one back, but it has a %d%% chance to shatter.", BalanceInfo.GemBreakChance);  -  Edit
+  02:31:38.499    L1702:     -- upvalues: PLAYER_GUI (copy), GUI_FUNCTIONS (copy), CLIENT_DATA (copy), ItemsInfo (copy), ShowGemReplaceConfirm (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.499    L1723:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.499    L1737:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.499    L1748:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.499    L1771:     -- upvalues: PLAYER_GUI (copy), u7 (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.499    L1776:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.499    L1809:     -- upvalues: PLAYER_GUI (copy), PlayerData (copy), GENERAL_EVENT (copy), GetEquippedWeaponArts (copy), Common (copy)  -  Edit
+  02:31:38.499    L1845:     GENERAL_EVENT:Fire(v358);  -  Edit
+  02:31:38.499  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.GameModes | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 18281  -  Edit
+  02:31:38.499    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.499    L10: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.499    L12: local Picker = require(script.Parent.Parent.Systems.Picker);  -  Edit
+  02:31:38.499    L13: local RankGate = require(Common.SHARED_MODULES.RankGate);  -  Edit
+  02:31:38.499    L14: local BalanceInfo = require(Common.INDEXER_MODULES.BalanceInfo);  -  Edit
+  02:31:38.499    L15: local CastleInfo = require(Common.INDEXER_MODULES.CastleInfo);  -  Edit
+  02:31:38.499    L16: local DgTestInfo = require(Common.INDEXER_MODULES.DgTestInfo);  -  Edit
+  02:31:38.499    L17: local FastW12 = require(Common.INDEXER_MODULES.FastW12);  -  Edit
+  02:31:38.499    L18: local QuestsInfo = require(Common.INDEXER_MODULES.QuestsInfo);  -  Edit
+  02:31:38.499    L27:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.499    L28:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.499    L36:     -- upvalues: LOCAL_PLAYER (copy), GENERAL_EVENT (copy), GUI_FUNCTIONS (copy)  -  Edit
+  02:31:38.499    L38:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.499    L50:     -- upvalues: GENERAL_EVENT (copy), LeaveRoomAndClose (copy), u1 (copy), GUI_FUNCTIONS (copy), Common (copy)  -  Edit
+  02:31:38.500    L54:         -- upvalues: u13 (copy), GENERAL_EVENT (ref)  -  Edit
+  02:31:38.500    L58:         GENERAL_EVENT:Fire(v17);  -  Edit
+  02:31:38.500    L67:         -- upvalues: u13 (copy), GENERAL_EVENT (ref)  -  Edit
+  02:31:38.500    L68:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L76:         -- upvalues: u13 (copy), GENERAL_EVENT (ref)  -  Edit
+  02:31:38.500    L80:         GENERAL_EVENT:Fire(v24);  -  Edit
+  02:31:38.500    L86:                 -- upvalues: v (copy), u13 (copy), GENERAL_EVENT (ref)  -  Edit
+  02:31:38.500    L93:                 GENERAL_EVENT:Fire(v28);  -  Edit
+  02:31:38.500    L98:             -- upvalues: u13 (copy), GENERAL_EVENT (ref)  -  Edit
+  02:31:38.500    L105:             GENERAL_EVENT:Fire(v32);  -  Edit
+  02:31:38.500    L111:             -- upvalues: u13 (copy), GENERAL_EVENT (ref)  -  Edit
+  02:31:38.500    L117:             GENERAL_EVENT:Fire(v36);  -  Edit
+  02:31:38.500    L123:             -- upvalues: u13 (copy), GENERAL_EVENT (ref), GUI_FUNCTIONS (ref)  -  Edit
+  02:31:38.500    L143:             GENERAL_EVENT:Fire(v41);  -  Edit
+  02:31:38.500    L190:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L191:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L210:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L211:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L219:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L220:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L228:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L229:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L241:     -- upvalues: Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L247:         v61 = p60.Type == "Gems" and Common.RequireCurrency("Gems", p59:GetAttribute("Price"));  -  Edit
+  02:31:38.500    L251:                 v61 = Common.RequireTickets(p59:GetAttribute("Price"), true);  -  Edit
+  02:31:38.500    L259:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L268:     -- upvalues: COOLDOWN_MODULES (copy), REPLICATED_STORAGE (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L282:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L323:         -- upvalues: PLAYER_GUI (copy), GUI_FUNCTIONS (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L329:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L354:     -- upvalues: GUI_FUNCTIONS (copy), PLAYER_GUI (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L361:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L374:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L375:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L383:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L384:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L432:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L433:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L443:     -- upvalues: Common (copy), CLIENT_DATA (copy), CastleInfo (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L449:         local RequireCurrency = Common.RequireCurrency;  -  Edit
+  02:31:38.500    L451:         v97 = RequireCurrency("Gems", Common.ToBigNum(CastleInfo.Rejoin.Gems) * Common.ToBigNum(CastleInfo.Rejoin.Mult) ^ Common.ToBigNum(v98));  -  Edit
+  02:31:38.500    L455:                 v97 = Common.RequireTickets(CastleInfo.Rejoin.Ticket, true);  -  Edit
+  02:31:38.500    L461:         v97 = Common.RequireTickets(CastleInfo.Rejoin.Ticket, true);  -  Edit
+  02:31:38.500    L467:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L500:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.500    L501:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.500    L582:     -- upvalues: GUI_FUNCTIONS (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.501    L586:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Guild | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 19792  -  Edit
+  02:31:38.501    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.501    L11: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.501    L13: local GuildInfo = require(Common.INDEXER_MODULES.GuildInfo);  -  Edit
+  02:31:38.501    L136:     -- upvalues: Common (copy), PLAYERS (copy), LOCAL_PLAYER (copy), DATA_ACCESS (copy), EXTRA_FUNCTIONS (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.501    L148:                 -- upvalues: GENERAL_EVENT (ref), v (copy)  -  Edit
+  02:31:38.501    L149:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501    L222:     -- upvalues: u1 (copy), Color3_fromRGB_ret (copy), Color3_fromRGB_ret3 (copy), Color3_fromRGB_ret4 (copy), u2 (copy), Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.501    L284:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501    L345:     -- upvalues: Common (copy), u2 (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.501    L370:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501    L385:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.501    L394:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501    L428:     -- upvalues: Common (copy), GENERAL_EVENT (copy), Color3_fromRGB_ret2 (copy), Color3_fromRGB_ret3 (copy), Color3_fromRGB_ret4 (copy), u2 (copy)  -  Edit
+  02:31:38.501    L440:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501    L476:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501    L527:     -- upvalues: GENERAL_EVENT (copy), Common (copy), EXTRA_FUNCTIONS (copy), LOCAL_PLAYER (copy)  -  Edit
+  02:31:38.501    L529:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501    L565:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501    L573:     -- upvalues: PLAYER_GUI (copy), GENERAL_EVENT (copy), UDim2_fromScale_ret (copy)  -  Edit
+  02:31:38.501    L587:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501    L599:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.501    L602:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501    L619:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.501    L621:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.501  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Hospital | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1031  -  Edit
+  02:31:38.502    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.502    L4: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.502    L13:     -- upvalues: COOLDOWN_MODULES (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.502    L19:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.502  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Indexer | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 24321  -  Edit
+  02:31:38.502    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.502    L11: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.502    L13: local Buffs = require(script.Parent.Parent.Systems.Buffs);  -  Edit
+  02:31:38.502    L14: local PetsInfo = require(Common.INDEXER_MODULES.PetsInfo);  -  Edit
+  02:31:38.502    L15: local WeaponsInfo = require(Common.INDEXER_MODULES.WeaponsInfo);  -  Edit
+  02:31:38.502    L16: local RelicsInfo = require(Common.INDEXER_MODULES.RelicsInfo);  -  Edit
+  02:31:38.502    L17: local Acessories = require(Common.INDEXER_MODULES.Acessories);  -  Edit
+  02:31:38.502    L18: local MapInfo = require(Common.INDEXER_MODULES.MapInfo);  -  Edit
+  02:31:38.502    L19: local BalanceInfo = require(Common.INDEXER_MODULES.BalanceInfo);  -  Edit
+  02:31:38.502    L20: local Release = require(Common.SHARED_MODULES.Release);  -  Edit
+  02:31:38.502    L545:     -- upvalues: PLAYER_GUI (copy), CLIENT_DATA (copy), u5 (copy), GENERAL_EVENT (copy), Common (copy)  -  Edit
+  02:31:38.502    L553:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.502    L568:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.503  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Inventory | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 57410  -  Edit
+  02:31:38.504    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.504    L11: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.504    L15: local Picker = require(script.Parent.Parent.Systems.Picker);  -  Edit
+  02:31:38.504    L16: local PlayerData = require(script.Parent.Parent.Systems.PlayerData);  -  Edit
+  02:31:38.504    L17: local Buffs = require(script.Parent.Parent.Systems.Buffs);  -  Edit
+  02:31:38.504    L18: local Enchants = require(script.Parent.Parent.Systems.Enchants);  -  Edit
+  02:31:38.504    L19: local ListModes = require(script.Parent.Parent.Systems.ListModes);  -  Edit
+  02:31:38.504    L20: local WeaponStacks = require(script.Parent.Parent.Systems.WeaponStacks);  -  Edit
+  02:31:38.504    L22: local ItemsInfo = require(Common.INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.504    L23: local WeaponsInfo = require(Common.INDEXER_MODULES.WeaponsInfo);  -  Edit
+  02:31:38.504    L24: local ThirdWeapon = require(Common.SHARED_MODULES.ThirdWeapon);  -  Edit
+  02:31:38.504    L25: local EnchantsInfo = require(Common.INDEXER_MODULES.EnchantsInfo);  -  Edit
+  02:31:38.504    L26: local RelicsInfo = require(Common.INDEXER_MODULES.RelicsInfo);  -  Edit
+  02:31:38.504    L27: local Acessories = require(Common.INDEXER_MODULES.Acessories);  -  Edit
+  02:31:38.504    L226:     -- upvalues: u1 (copy), GENERAL_EVENT (copy), Common (copy)  -  Edit
+  02:31:38.504    L230:         return Common.FireList(GENERAL_EVENT, {  -  Edit
+  02:31:38.504    L238:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.504    L265:         u21 = require(Common.SHARED_MODULES.UpdateModule);  -  Edit
+  02:31:38.504    L277:     -- upvalues: Common (copy), WeaponStacks (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.504    L295:         task.delay(((p47 or 0) + i - 1) * Common.LIST_CHUNK_GAP, GENERAL_EVENT.Fire, GENERAL_EVENT, {  -  Edit
+  02:31:38.504    L1291:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.504    L1293:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.504    L1302:     -- upvalues: GENERAL_EVENT (copy), Common (copy), PLAYER_GUI (copy), u7 (copy)  -  Edit
+  02:31:38.504    L1304:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.504    L1338:     -- upvalues: ExtraHandStep (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.504    L1343:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.504    L1517:         u21 = require(Common.SHARED_MODULES.UpdateModule);  -  Edit
+  02:31:38.504    L1828:     -- upvalues: WARN_MODULES (copy), CLIENT_DATA (copy), Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.504    L1846:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.504    L1866:     -- upvalues: EquipBestRelics (copy), u1 (copy), GENERAL_EVENT (copy), GUI_FUNCTIONS (copy), SUBMENU_BUTTON_SIZE (copy)  -  Edit
+  02:31:38.504    L1874:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.504    L1892:     -- upvalues: EquipBestAcessorys (copy), u1 (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.504    L1900:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.504    L1909:     -- upvalues: PlayerData (copy), Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.504    L1923:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.504    L1931:     -- upvalues: PlayerData (copy), Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.504    L1947:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.505  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Mounts | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 13054  -  Edit
+  02:31:38.505    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.505    L9: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.505    L11: local PlayerData = require(script.Parent.Parent.Systems.PlayerData);  -  Edit
+  02:31:38.505    L12: local ListModes = require(script.Parent.Parent.Systems.ListModes);  -  Edit
+  02:31:38.505    L13: local ListSearch = require(script.Parent.Parent.Systems.ListSearch);  -  Edit
+  02:31:38.505    L14: local MountsInfo = require(Common.INDEXER_MODULES.MountsInfo);  -  Edit
+  02:31:38.505    L228:     -- upvalues: Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.505    L233:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.505    L241:     -- upvalues: PlayerData (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.505    L248:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.505    L265:     -- upvalues: ListModes (copy), Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.505    L272:     Common.FireList(GENERAL_EVENT, {  -  Edit
+  02:31:38.505    L380:     -- upvalues: LOCAL_PLAYER (copy), Common (copy), EXTRA_FUNCTIONS (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.505    L403:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.505  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Pets | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 22385  -  Edit
+  02:31:38.505    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.505    L12: local Picker = require(script.Parent.Parent.Systems.Picker);  -  Edit
+  02:31:38.505    L13: local PlayerData = require(script.Parent.Parent.Systems.PlayerData);  -  Edit
+  02:31:38.505    L14: local Buffs = require(script.Parent.Parent.Systems.Buffs);  -  Edit
+  02:31:38.505    L15: local Enchants = require(script.Parent.Parent.Systems.Enchants);  -  Edit
+  02:31:38.505    L16: local ListModes = require(script.Parent.Parent.Systems.ListModes);  -  Edit
+  02:31:38.505    L17: local ShadowStats = require(Common.INDEXER_MODULES.ShadowStats);  -  Edit
+  02:31:38.506    L18: local ShadowEnchants = require(Common.INDEXER_MODULES.ShadowEnchants);  -  Edit
+  02:31:38.506    L283:         Common.GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.506  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Profile | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 46004  -  Edit
+  02:31:38.506    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.507    L10: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.507    L12: local PlayerData = require(script.Parent.Parent.Systems.PlayerData);  -  Edit
+  02:31:38.507    L13: local Buffs = require(script.Parent.Parent.Systems.Buffs);  -  Edit
+  02:31:38.507    L14: local BasicInfos = require(Common.INDEXER_MODULES.BasicInfos);  -  Edit
+  02:31:38.507    L15: local BalanceInfo = require(Common.INDEXER_MODULES.BalanceInfo);  -  Edit
+  02:31:38.507    L16: require(Common.INDEXER_MODULES.StatsInfo);  -  Edit
+  02:31:38.507    L17: local Talents = require(Common.INDEXER_MODULES.Talents);  -  Edit
+  02:31:38.507    L18: local Titles = require(Common.INDEXER_MODULES.TitleInfo).Titles;  -  Edit
+  02:31:38.507    L19: local SkinsInfo = require(Common.INDEXER_MODULES.SkinsInfo);  -  Edit
+  02:31:38.507    L20: local EconomyInfo = require(Common.INDEXER_MODULES.EconomyInfo);  -  Edit
+  02:31:38.507    L137:     -- upvalues: CLIENT_DATA (copy), Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.507    L165:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L173:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.507    L177:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L246:     -- upvalues: ChosenInTip (copy), Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.507    L251:     if not (Common.Confirm(p39.Buttons.Learn, nil, "Change") and Common.RequireTickets(299)) then  -  Edit
+  02:31:38.507    L255:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L263:     -- upvalues: CLIENT_DATA (copy), Talents (copy), Common (copy), BalanceInfo (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.507    L283:         Common.Warn("You do not have the required level to learn this talent.");  -  Edit
+  02:31:38.507    L288:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L350:     -- upvalues: CLIENT_DATA (copy), Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.507    L361:     if not (v55 and (Common.Confirm(p53) and Common.RequireTickets(299))) then  -  Edit
+  02:31:38.507    L365:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L408:     -- upvalues: NextPresetSlot (copy), TalentPresets (copy), Common (copy), CLIENT_DATA (copy), BalanceInfo (copy), GUI_FUNCTIONS (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.507    L444:     if not (Common.Confirm(Frame, nil, p62) and Common.RequireTickets(TalentPresets.Price)) then  -  Edit
+  02:31:38.507    L448:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L456:     -- upvalues: PLAYER_GUI (copy), TalentPresets (copy), CLIENT_DATA (copy), BuyPreset (copy), Common (copy), BalanceInfo (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.507    L490:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L501:     -- upvalues: CLIENT_DATA (copy), MaxLength (copy), Common (copy), u73 (ref), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.507    L526:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L1124:     -- upvalues: EXTRA_FUNCTIONS (copy), CLIENT_DATA (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.507    L1132:         -- upvalues: EXTRA_FUNCTIONS (ref), u196 (copy), u194 (copy), u195 (copy), CLIENT_DATA (ref), u193 (copy), GENERAL_EVENT (ref)  -  Edit
+  02:31:38.507    L1189:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L1204:     -- upvalues: EXTRA_FUNCTIONS (copy), CLIENT_DATA (copy), GENERAL_EVENT (copy), Common (copy)  -  Edit
+  02:31:38.507    L1206:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L1265:     -- upvalues: Common (copy), GENERAL_EVENT (copy), EXTRA_FUNCTIONS (copy), CLIENT_DATA (copy), CaptureShortcutKey (copy)  -  Edit
+  02:31:38.507    L1270:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L1278:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L1288:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L1314:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L1336:     -- upvalues: u3 (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.507    L1340:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.507    L1356:     -- upvalues: COOLDOWN_MODULES (copy), CLIENT_DATA (copy), Common (copy), GENERAL_EVENT (copy), GUI_FUNCTIONS (copy)  -  Edit
+  02:31:38.507    L1377:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.508    L1386:     -- upvalues: CLIENT_DATA (copy), Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.508    L1397:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.508    L1418:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.508    L1554:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.508    L1555:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.508    L1562:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.508    L1563:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.509  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Progression | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 54534  -  Edit
+  02:31:38.509    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.509    L12: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.509    L15: local Picker = require(script.Parent.Parent.Systems.Picker);  -  Edit
+  02:31:38.509    L16: local PlayerData = require(script.Parent.Parent.Systems.PlayerData);  -  Edit
+  02:31:38.509    L17: local Buffs = require(script.Parent.Parent.Systems.Buffs);  -  Edit
+  02:31:38.509    L18: local ExpeditionCore = require(Common.SHARED_MODULES.Others.ExpeditionCore);  -  Edit
+  02:31:38.509    L19: local PassRules = require(Common.SHARED_MODULES.PassRules);  -  Edit
+  02:31:38.509    L20: local PetsInfo = require(Common.INDEXER_MODULES.PetsInfo);  -  Edit
+  02:31:38.509    L21: local ItemsInfo = require(Common.INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.509    L22: local WeaponsInfo = require(Common.INDEXER_MODULES.WeaponsInfo);  -  Edit
+  02:31:38.509    L23: local BasicInfos = require(Common.INDEXER_MODULES.BasicInfos);  -  Edit
+  02:31:38.509    L24: local MountsInfo = require(Common.INDEXER_MODULES.MountsInfo);  -  Edit
+  02:31:38.509    L25: local RelicsInfo = require(Common.INDEXER_MODULES.RelicsInfo);  -  Edit
+  02:31:38.509    L26: local VideoInfo = require(Common.INDEXER_MODULES.VideoInfo);  -  Edit
+  02:31:38.509    L27: local SkinsInfo = require(Common.INDEXER_MODULES.SkinsInfo);  -  Edit
+  02:31:38.509    L28: local Recipes = require(Common.INDEXER_MODULES.Recipes);  -  Edit
+  02:31:38.509    L29: local KeyChain = require(Common.INDEXER_MODULES.KeyChain);  -  Edit
+  02:31:38.510    L30: local Titles = require(Common.INDEXER_MODULES.TitleInfo).Titles;  -  Edit
+  02:31:38.510    L31: local Achievements = require(Common.INDEXER_MODULES.Achievements);  -  Edit
+  02:31:38.510    L32: local QuestsInfo = require(Common.INDEXER_MODULES.QuestsInfo);  -  Edit
+  02:31:38.510    L33: local BalanceInfo = require(Common.INDEXER_MODULES.BalanceInfo);  -  Edit
+  02:31:38.510    L416:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.510    L417:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.510    L523:     -- upvalues: FireQuestEvent (copy), GUI_FUNCTIONS (copy), GENERAL_EVENT (copy), Common (copy)  -  Edit
+  02:31:38.510    L538:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.510    L858:     local v149, v150 = ExpeditionCore.PickShadows(v146, Info:GetAttribute("RequiredDamage"), v144);  -  Edit
+  02:31:38.510    L899:     local v157 = "Damage Required: " .. Common.FormatNumber(Folder.RequiredDamage or 0);  -  Edit
+  02:31:38.510    L902:     Info:SetAttribute("RequiredDamage", (tostring(Folder.RequiredDamage or 0)));  -  Edit
+  02:31:38.510    L1018:     local v169 = Info:GetAttribute("RequiredDamage") or 0;  -  Edit
+  02:31:38.510    L1026:     local v171 = "Damage Required: " .. Common.FormatNumber(v169);  -  Edit
+  02:31:38.510    L1050:     -- upvalues: GetSelectedShadows (copy), AutoPickShadows (copy), GENERAL_EVENT (copy), COOLDOWN_MODULES (copy), CLIENT_DATA (copy), ExpeditionCore (copy), Common (copy)  -  Edit
+  02:31:38.510    L1072:             if SkipPrice ~= nil and Common.RequireTickets(SkipPrice) then  -  Edit
+  02:31:38.510    L1073:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.510    L1085:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.510    L1094:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.510    L1117:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.510    L1340:     -- upvalues: Recipes (copy), KeyChain (copy), Common (copy), GetRecipeItems (copy), ItemsInfo (copy), HasRecipeItems (copy), EXTRA_FUNCTIONS (copy), LOCAL_PLAYER (copy), GENERAL_EVENT (copy), Buttons (copy)  -  Edit
+  02:31:38.510    L1380:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.510    L1386:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.510    L1598:     -- upvalues: Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.510    L1606:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.510    L1614:     -- upvalues: PLAYER_GUI (copy), Common (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.510    L1622:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.511  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Shadows | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 52191  -  Edit
+  02:31:38.511    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.511    L10: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.511    L13: local Picker = require(script.Parent.Parent.Systems.Picker);  -  Edit
+  02:31:38.511    L14: local PlayerData = require(script.Parent.Parent.Systems.PlayerData);  -  Edit
+  02:31:38.511    L15: local Enchants = require(script.Parent.Parent.Systems.Enchants);  -  Edit
+  02:31:38.511    L17: local PetsInfo = require(Common.INDEXER_MODULES.PetsInfo);  -  Edit
+  02:31:38.511    L18: local ItemsInfo = require(Common.INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.511    L19: local BalanceInfo = require(Common.INDEXER_MODULES.BalanceInfo);  -  Edit
+  02:31:38.511    L20: local SkinsInfo = require(Common.INDEXER_MODULES.SkinsInfo);  -  Edit
+  02:31:38.511    L21: local ShadowStats = require(Common.INDEXER_MODULES.ShadowStats);  -  Edit
+  02:31:38.511    L22: local ShadowTier = require(Common.INDEXER_MODULES.ShadowTier);  -  Edit
+  02:31:38.511    L23: local ShadowEnchants = require(Common.INDEXER_MODULES.ShadowEnchants);  -  Edit
+  02:31:38.511    L328:     -- upvalues: ForEachUpgraderSlot (copy), Common (copy), BalanceInfo (copy), PetsInfo (copy), GENERAL_EVENT (copy), Buttons (copy)  -  Edit
+  02:31:38.511    L354:         if not Common.RequireCurrency("Gems", v74.Gems) then  -  Edit
+  02:31:38.512    L362:         if not Common.RequireTickets(v74.Ticket) then  -  Edit
+  02:31:38.512    L367:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L743:     -- upvalues: ForEachUpgraderSlot (copy), Common (copy), BalanceInfo (copy), EXTRA_FUNCTIONS (copy), ItemsInfo (copy), GENERAL_EVENT (copy), Buttons (copy)  -  Edit
+  02:31:38.512    L780:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L907:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.512    L908:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L948:     -- upvalues: GENERAL_EVENT (copy), GUI_FUNCTIONS (copy)  -  Edit
+  02:31:38.512    L950:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L958:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.512    L959:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L977:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.512    L978:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L1060:     -- upvalues: COOLDOWN_MODULES (copy), PlayerData (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.512    L1089:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L1105:     -- upvalues: COOLDOWN_MODULES (copy), PlayerData (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.512    L1143:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L1158:     -- upvalues: PlayerData (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.512    L1180:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L1189:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.512    L1193:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L1201:     -- upvalues: GENERAL_EVENT (copy), PlayerData (copy), OkGreen (copy), u3 (copy)  -  Edit
+  02:31:38.512    L1229:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L1232:                 RequiredStats = v257,  -  Edit
+  02:31:38.512    L1240:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L1352:     -- upvalues: PlayerData (copy), Common (copy), Enchants (copy), GetEnchantPrice (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.512    L1384:             if not Common.RequireCurrency("Gems", v281) then  -  Edit
+  02:31:38.512    L1397:             if not Common.RequireTickets(v280.Tickets) then  -  Edit
+  02:31:38.512    L1407:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.512    L1608:     -- upvalues: Common (copy), GENERAL_EVENT (copy), Buttons (copy)  -  Edit
+  02:31:38.512    L1616:     if Common.RequireTickets(99) then  -  Edit
+  02:31:38.512    L1617:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Shop | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 28315  -  Edit
+  02:31:38.513    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.513    L13: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.513    L15: local Buffs = require(script.Parent.Parent.Systems.Buffs);  -  Edit
+  02:31:38.513    L16: local BasicInfos = require(Common.INDEXER_MODULES.BasicInfos);  -  Edit
+  02:31:38.513    L17: local ProductInfo = require(Common.INDEXER_MODULES.ProductInfo);  -  Edit
+  02:31:38.513    L18: local BattlePass = require(Common.INDEXER_MODULES.BattlePass);  -  Edit
+  02:31:38.513    L19: local SpinWheelClient = require(REPLICATED_STORAGE.SharedModules.SpinWheelClient);  -  Edit
+  02:31:38.513    L20: local SpinWheelRules = require(REPLICATED_STORAGE.SharedModules.SpinWheelRules);  -  Edit
+  02:31:38.513    L268:     -- upvalues: BuyConfirmed (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.513    L274:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L474:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.513    L476:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L487:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L499:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L608:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.513    L609:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L690:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.513    L691:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L722:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.513    L723:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L752:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.513    L753:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L762:     -- upvalues: SpinWheelClient (copy), REPLICATED_STORAGE (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.513    L764:         require(REPLICATED_STORAGE.SharedModules.UpdateModule).SpinWheel();  -  Edit
+  02:31:38.513    L778:     GENERAL_EVENT:Fire(v139);  -  Edit
+  02:31:38.513    L782:     -- upvalues: GENERAL_EVENT (copy), GUI_FUNCTIONS (copy), CLIENT_DATA (copy), SpinWheelRules (copy), SpinWheelClient (copy), Common (copy), Buttons (copy), REPLICATED_STORAGE (copy)  -  Edit
+  02:31:38.513    L784:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L795:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L816:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L826:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.513    L861:     GENERAL_EVENT:Fire(v143);  -  Edit
+  02:31:38.513    L881:     -- upvalues: TrySkipLevels (copy), GENERAL_EVENT (copy), Common (copy)  -  Edit
+  02:31:38.513    L895:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.514  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Screens.Upgrades | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 41438  -  Edit
+  02:31:38.514    L4: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.514    L10: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.514    L12: local ItemsInfo = require(Common.INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.514    L13: local BasicInfos = require(Common.INDEXER_MODULES.BasicInfos);  -  Edit
+  02:31:38.514    L14: local Gachas = require(Common.INDEXER_MODULES.Gachas);  -  Edit
+  02:31:38.514    L15: local Upgrades = require(Common.INDEXER_MODULES.Upgrades);  -  Edit
+  02:31:38.514    L16: local Release = require(game:GetService("ReplicatedStorage").SharedModules.Release);  -  Edit
+  02:31:38.515    L107:     if not Common.RequireTickets(p19, nil, "You don\'t have enough Tickets!") then  -  Edit
+  02:31:38.515    L404:     -- upvalues: GENERAL_EVENT (copy)  -  Edit
+  02:31:38.515    L405:     GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515    L480:     -- upvalues: CLIENT_DATA (copy), HookAwayLabel (copy), GENERAL_EVENT (copy), Common (copy), ItemsInfo (copy)  -  Edit
+  02:31:38.515    L518:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515    L553:     GENERAL_EVENT:Fire(v100);  -  Edit
+  02:31:38.515    L598:     -- upvalues: BuildExchangeList (copy), Gachas (copy), CLIENT_DATA (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.515    L618:             -- upvalues: GENERAL_EVENT (ref), u111 (copy)  -  Edit
+  02:31:38.515    L619:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515    L701:     -- upvalues: Gachas (copy), Common (copy), GENERAL_EVENT (copy), ItemsInfo (copy), ToggleAutoRoll (copy)  -  Edit
+  02:31:38.515    L713:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515    L763:     -- upvalues: PLAYER_GUI (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.515    L773:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515    L783:     -- upvalues: GUI_FUNCTIONS (copy), Gachas (copy), GENERAL_EVENT (copy), Common (copy), ItemsInfo (copy)  -  Edit
+  02:31:38.515    L794:                 -- upvalues: GENERAL_EVENT (ref), BuyGacha (copy)  -  Edit
+  02:31:38.515    L795:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515    L805:             if not Common.RequireTickets(249, nil, "You don\'t have enough Tickets!") then  -  Edit
+  02:31:38.515    L815:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515    L896:         for _, v in p154.Requirements or {} do  -  Edit
+  02:31:38.515    L1056:     ShowUpgradeCosts(Info.Requires, v184, FieldOr);  -  Edit
+  02:31:38.515    L1061:     -- upvalues: Upgrades (copy), CLIENT_DATA (copy), Common (copy), GetNextLevelCosts (copy), u4 (ref), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.515    L1100:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515    L1180:     -- upvalues: GUI_FUNCTIONS (copy), Upgrades (copy), GENERAL_EVENT (copy), Common (copy), ItemsInfo (copy)  -  Edit
+  02:31:38.515    L1190:                 -- upvalues: GENERAL_EVENT (ref), BuyUpgrader (copy)  -  Edit
+  02:31:38.515    L1191:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515    L1201:             if not Common.RequireTickets(149, nil, "You don\'t have enough Tickets!") then  -  Edit
+  02:31:38.515    L1211:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515    L1226:     -- upvalues: GUI_FUNCTIONS (copy), BuildExchangeList (copy), Upgrades (copy), GENERAL_EVENT (copy), Buttons (copy)  -  Edit
+  02:31:38.515    L1263:             -- upvalues: GENERAL_EVENT (ref), Attribute (copy)  -  Edit
+  02:31:38.515    L1264:             GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.515  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Systems.Buffs | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3632  -  Edit
+  02:31:38.515    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.515    L8: local BasicInfos = require(Common.INDEXER_MODULES.BasicInfos);  -  Edit
+  02:31:38.515    L9: local LimitBreak = require(Common.INDEXER_MODULES.LimitBreak);  -  Edit
+  02:31:38.515    L10: local DataAccess = require(game:GetService("ReplicatedStorage").SharedModules.DataAccess);  -  Edit
+  02:31:38.516  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Systems.Enchants | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8788  -  Edit
+  02:31:38.516    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.516  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Systems.ListModes | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2785  -  Edit
+  02:31:38.516    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.516  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Systems.ListSearch | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1748  -  Edit
+  02:31:38.516    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.516  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Systems.Picker | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 19832  -  Edit
+  02:31:38.516    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.516    L7: local ListSearch = require(script.Parent.ListSearch);  -  Edit
+  02:31:38.516    L8: local PetsInfo = require(Common.INDEXER_MODULES.PetsInfo);  -  Edit
+  02:31:38.516    L9: local ItemsInfo = require(Common.INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.516    L11:     Weapons = require(Common.INDEXER_MODULES.WeaponsInfo),  -  Edit
+  02:31:38.516    L13:     Relics = require(Common.INDEXER_MODULES.RelicsInfo),  -  Edit
+  02:31:38.516    L14:     Acessorys = require(Common.INDEXER_MODULES.Acessories)  -  Edit
+  02:31:38.517  OBJECT: ReplicatedStorage.SharedModules.ButtonsModule.Systems.PlayerData | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3936  -  Edit
+  02:31:38.517    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.517    L5: local PetsInfo = require(Common.INDEXER_MODULES.PetsInfo);  -  Edit
+  02:31:38.517    L6: local WeaponsInfo = require(Common.INDEXER_MODULES.WeaponsInfo);  -  Edit
+  02:31:38.517    L7: local RelicsInfo = require(Common.INDEXER_MODULES.RelicsInfo);  -  Edit
+  02:31:38.517    L8: local Acessories = require(Common.INDEXER_MODULES.Acessories);  -  Edit
+  02:31:38.517    L9: local MountsInfo = require(Common.INDEXER_MODULES.MountsInfo);  -  Edit
+  02:31:38.517  OBJECT: ReplicatedStorage.SharedModules.UpdateModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 507  -  Edit
+  02:31:38.517    L3: require(script.Parent.ButtonsModule);  -  Edit
+  02:31:38.517    L4: local Updates = require(script.Common).Updates;  -  Edit
+  02:31:38.517    L10:         for i, v in require(child) do  -  Edit
+  02:31:38.517  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Common | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4588  -  Edit
+  02:31:38.517    L4: local Common = require(SharedModules.ButtonsModule.Common);  -  Edit
+  02:31:38.517    L8: local ItemsInfo = require(INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.517    L9: local WeaponsInfo = require(INDEXER_MODULES.WeaponsInfo);  -  Edit
+  02:31:38.517    L10: local PetsInfo = require(INDEXER_MODULES.PetsInfo);  -  Edit
+  02:31:38.517    L11: local MountsInfo = require(INDEXER_MODULES.MountsInfo);  -  Edit
+  02:31:38.517    L12: local RelicsInfo = require(INDEXER_MODULES.RelicsInfo);  -  Edit
+  02:31:38.517    L13: local Acessories = require(INDEXER_MODULES.Acessories);  -  Edit
+  02:31:38.517    L14: local SkinsInfo = require(INDEXER_MODULES.SkinsInfo);  -  Edit
+  02:31:38.517    L15: local WeaponArts = require(INDEXER_MODULES.WeaponArts);  -  Edit
+  02:31:38.518  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.GameModes | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8507  -  Edit
+  02:31:38.518    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.518    L7: local PetsInfo = require(Common.INDEXER_MODULES.PetsInfo);  -  Edit
+  02:31:38.518    L8: local EnemyInfo = require(Common.INDEXER_MODULES.EnemyInfo);  -  Edit
+  02:31:38.518    L9: local BalanceInfo = require(Common.INDEXER_MODULES.BalanceInfo);  -  Edit
+  02:31:38.518    L10: local DungeonInfo = require(Common.INDEXER_MODULES.DungeonInfo);  -  Edit
+  02:31:38.518    L11: local DungeonMaps = require(Common.INDEXER_MODULES.DungeonMaps);  -  Edit
+  02:31:38.518  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Hud | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8034  -  Edit
+  02:31:38.518    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.518    L8: local NumberTween = require(script.Parent.Parent.Systems.NumberTween);  -  Edit
+  02:31:38.518    L9: local BoostRows = require(script.Parent.Parent.Parent.BoostRows);  -  Edit
+  02:31:38.518    L10: local BoostsInfo = require(Common.INDEXER_MODULES.BoostsInfo);  -  Edit
+  02:31:38.518    L11: local u1 = require(game:GetService("ReplicatedStorage").BridgeNet2).ReferenceBridge("GENERAL_EVENT");  -  Edit
+  02:31:38.518    L77:         local success, result = pcall(require, Common.INDEXER_MODULES.Talents);  -  Edit
+  02:31:38.518  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Indexer | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8321  -  Edit
+  02:31:38.518    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.518    L6: local MapInfo = require(Common.INDEXER_MODULES.MapInfo);  -  Edit
+  02:31:38.518    L7: local Release = require(Common.SHARED_MODULES.Release);  -  Edit
+  02:31:38.519  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Inventory | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 34907  -  Edit
+  02:31:38.519    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.519    L13: local CardList = require(script.Parent.Parent.Systems.CardList);  -  Edit
+  02:31:38.519    L14: local NumberTween = require(script.Parent.Parent.Systems.NumberTween);  -  Edit
+  02:31:38.519    L15: local PlayerData = require(Common.BUTTONS_SYSTEMS.PlayerData);  -  Edit
+  02:31:38.519    L16: local ListModes = require(Common.BUTTONS_SYSTEMS.ListModes);  -  Edit
+  02:31:38.519    L17: local ItemsInfo = require(Common.INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.519    L18: local WeaponsInfo = require(Common.INDEXER_MODULES.WeaponsInfo);  -  Edit
+  02:31:38.519    L19: local RelicsInfo = require(Common.INDEXER_MODULES.RelicsInfo);  -  Edit
+  02:31:38.519    L20: local Acessories = require(Common.INDEXER_MODULES.Acessories);  -  Edit
+  02:31:38.519    L21: local BasicInfos = require(Common.INDEXER_MODULES.BasicInfos);  -  Edit
+  02:31:38.519    L22: local WeaponArts = require(Common.INDEXER_MODULES.WeaponArts);  -  Edit
+  02:31:38.520  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Mounts | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7761  -  Edit
+  02:31:38.520    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.520    L8: local CardList = require(script.Parent.Parent.Systems.CardList);  -  Edit
+  02:31:38.520    L9: local ListSearch = require(Common.BUTTONS_SYSTEMS.ListSearch);  -  Edit
+  02:31:38.520    L10: local MountsInfo = require(Common.INDEXER_MODULES.MountsInfo);  -  Edit
+  02:31:38.520  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Pets | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9509  -  Edit
+  02:31:38.520    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.520    L11: local CardList = require(script.Parent.Parent.Systems.CardList);  -  Edit
+  02:31:38.520    L12: local PlayerData = require(Common.BUTTONS_SYSTEMS.PlayerData);  -  Edit
+  02:31:38.520    L13: local ListModes = require(Common.BUTTONS_SYSTEMS.ListModes);  -  Edit
+  02:31:38.520    L14: local PetsInfo = require(Common.INDEXER_MODULES.PetsInfo);  -  Edit
+  02:31:38.520    L15: local SkinsInfo = require(Common.INDEXER_MODULES.SkinsInfo);  -  Edit
+  02:31:38.521  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Profile | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 30507  -  Edit
+  02:31:38.521    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.521    L11: local Release = require(Common.SHARED_MODULES.Release);  -  Edit
+  02:31:38.521    L12: local TeamOrder = require(Common.SHARED_MODULES.TeamOrder);  -  Edit
+  02:31:38.521    L13: local BasicInfos = require(Common.INDEXER_MODULES.BasicInfos);  -  Edit
+  02:31:38.521    L14: local StatsInfo = require(Common.INDEXER_MODULES.StatsInfo);  -  Edit
+  02:31:38.521    L15: local BalanceInfo = require(Common.INDEXER_MODULES.BalanceInfo);  -  Edit
+  02:31:38.521    L16: local LimitBreak = require(Common.INDEXER_MODULES.LimitBreak);  -  Edit
+  02:31:38.521    L17: local BarSweep = require(Common.SHARED_MODULES.Others.BarSweep);  -  Edit
+  02:31:38.521    L18: local SkinsInfo = require(Common.INDEXER_MODULES.SkinsInfo);  -  Edit
+  02:31:38.521    L19: local TitleInfo = require(Common.INDEXER_MODULES.TitleInfo);  -  Edit
+  02:31:38.521    L20: local MapInfo = require(Common.INDEXER_MODULES.MapInfo);  -  Edit
+  02:31:38.521    L21: local Talents = require(Common.INDEXER_MODULES.Talents);  -  Edit
+  02:31:38.521    L22: local EconomyInfo = require(Common.INDEXER_MODULES.EconomyInfo);  -  Edit
+  02:31:38.522  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Progression | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 38133  -  Edit
+  02:31:38.522    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.522    L13: local QuestsInfo = require(Common.INDEXER_MODULES.QuestsInfo);  -  Edit
+  02:31:38.522    L14: local ItemsInfo = require(Common.INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.522    L15: local Recipes = require(Common.INDEXER_MODULES.Recipes);  -  Edit
+  02:31:38.522    L16: local Achievements = require(Common.INDEXER_MODULES.Achievements);  -  Edit
+  02:31:38.522    L17: local AchievementSwitches = require(Common.INDEXER_MODULES.AchievementSwitches);  -  Edit
+  02:31:38.522    L18: local VideoInfo = require(Common.INDEXER_MODULES.VideoInfo);  -  Edit
+  02:31:38.522    L19: local UpdateLogs = require(Common.INDEXER_MODULES.UpdateLogs);  -  Edit
+  02:31:38.522    L20: local ExpeditionCore = require(Common.SHARED_MODULES.Others.ExpeditionCore);  -  Edit
+  02:31:38.522    L21: local Release = require(Common.SHARED_MODULES.Release);  -  Edit
+  02:31:38.522    L22: local u1 = require(REPLICATED_STORAGE.BridgeNet2).ReferenceBridge("GENERAL_EVENT");  -  Edit
+  02:31:38.522  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Settings | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 24611  -  Edit
+  02:31:38.522    L5: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.523    L12: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.523    L15: local SettingsModule = require(Common.SHARED_MODULES.Others.SettingsModule);  -  Edit
+  02:31:38.523    L16: local BasicInfos = require(Common.INDEXER_MODULES.BasicInfos);  -  Edit
+  02:31:38.523    L17: local SettingsMenu = require(Common.INDEXER_MODULES.SettingsMenu);  -  Edit
+  02:31:38.523    L112:     if p17.Release ~= nil and not require(game:GetService("ReplicatedStorage").SharedModules.Release).IsOpen(p17.Release) then  -  Edit
+  02:31:38.523    L403:     -- upvalues: SettingsMenu (copy), SettingsModule (copy), u7 (copy), GENERAL_EVENT (copy), Common (copy), RepaintAll (copy)  -  Edit
+  02:31:38.523    L421:                 -- upvalues: u7 (ref), Row (copy), GENERAL_EVENT (ref)  -  Edit
+  02:31:38.523    L424:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.523    L432:         GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.523  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Shop | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 42004  -  Edit
+  02:31:38.524    L4: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.524    L9: local GENERAL_EVENT = Common.GENERAL_EVENT;  -  Edit
+  02:31:38.524    L12: local ProductInfo = require(Common.INDEXER_MODULES.ProductInfo);  -  Edit
+  02:31:38.524    L13: local BalanceInfo = require(Common.INDEXER_MODULES.BalanceInfo);  -  Edit
+  02:31:38.524    L14: local BasicInfos = require(Common.INDEXER_MODULES.BasicInfos);  -  Edit
+  02:31:38.524    L15: local ShopInfo = require(Common.INDEXER_MODULES.ShopInfo);  -  Edit
+  02:31:38.524    L16: local FastW12 = require(Common.INDEXER_MODULES.FastW12);  -  Edit
+  02:31:38.524    L17: local ItemsInfo = require(Common.INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.524    L18: local DailyRewards = require(Common.INDEXER_MODULES.DailyRewards);  -  Edit
+  02:31:38.524    L19: local BattlePass = require(Common.INDEXER_MODULES.BattlePass);  -  Edit
+  02:31:38.524    L20: local Calendar = require(REPLICATED_STORAGE.SharedModules.Calendar);  -  Edit
+  02:31:38.524    L21: local Release = require(REPLICATED_STORAGE.SharedModules.Release);  -  Edit
+  02:31:38.524    L22: local SpinWheelRules = require(REPLICATED_STORAGE.SharedModules.SpinWheelRules);  -  Edit
+  02:31:38.524    L23: local SpinWheelClient = require(REPLICATED_STORAGE.SharedModules.SpinWheelClient);  -  Edit
+  02:31:38.524    L978:     -- upvalues: Common (copy), DailyRewards (copy), White (copy), GENERAL_EVENT (copy)  -  Edit
+  02:31:38.524    L1014:                 -- upvalues: GENERAL_EVENT (ref), u167 (copy)  -  Edit
+  02:31:38.524    L1015:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.524    L1239:     -- upvalues: BattlePass (copy), Common (copy), FillTierReward (copy), GENERAL_EVENT (copy), CLIENT_DATA (copy), PaintTier (copy)  -  Edit
+  02:31:38.524    L1251:         -- upvalues: u204 (copy), Common (ref), u203 (copy), FillTierReward (ref), GENERAL_EVENT (ref), CLIENT_DATA (ref), BattlePass (ref), PaintTier (ref)  -  Edit
+  02:31:38.524    L1261:                 -- upvalues: GENERAL_EVENT (ref), v (copy), u206 (copy)  -  Edit
+  02:31:38.524    L1262:                 GENERAL_EVENT:Fire({  -  Edit
+  02:31:38.524  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Screens.Upgrades | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6546  -  Edit
+  02:31:38.524    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.524    L7: local ItemsInfo = require(Common.INDEXER_MODULES.ItemsInfo);  -  Edit
+  02:31:38.524    L8: local MapInfo = require(Common.INDEXER_MODULES.MapInfo);  -  Edit
+  02:31:38.524    L9: local Gachas = require(Common.INDEXER_MODULES.Gachas);  -  Edit
+  02:31:38.524    L10: local Upgrades = require(Common.INDEXER_MODULES.Upgrades);  -  Edit
+  02:31:38.524    L11: local Release = require(game:GetService("ReplicatedStorage").SharedModules.Release);  -  Edit
+  02:31:38.525  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Systems.CardList | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 21976  -  Edit
+  02:31:38.525    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.525    L4: local VirtualGrid = require(script.Parent.VirtualGrid);  -  Edit
+  02:31:38.525  OBJECT: ReplicatedStorage.SharedModules.UpdateModule.Systems.NumberTween | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10349  -  Edit
+  02:31:38.525    L3: local Common = require(script.Parent.Parent.Common);  -  Edit
+  02:31:38.525  OBJECT: ReplicatedStorage.SharedModules.BoostRows | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2241  -  Edit
+  02:31:38.525    L3: local BoostsInfo = require(game:GetService("ReplicatedStorage").Indexer.BoostsInfo);  -  Edit
+  02:31:38.526  OBJECT: ReplicatedStorage.SharedModules.ForgeRules | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 11771  -  Edit
+  02:31:38.526    L5: local Release = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.526    L6: local SpectralForge = require(Indexer.SpectralForge);  -  Edit
+  02:31:38.526  OBJECT: ReplicatedStorage.SharedModules.PaidRandom | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3453  -  Edit
+  02:31:38.526    L5: local PaidRandomInfo = require(ReplicatedStorage.Indexer.PaidRandomInfo);  -  Edit
+  02:31:38.526  OBJECT: ReplicatedStorage.SharedModules.InviteClient | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3901  -  Edit
+  02:31:38.526    L7: local InviteInfo = require(ReplicatedStorage.Indexer.InviteInfo);  -  Edit
+  02:31:38.526    L8: local InviteCore = require(ReplicatedStorage.SharedModules.InviteCore);  -  Edit
+  02:31:38.526    L9: local Release = require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.526    L10: local u1 = require(ReplicatedStorage.BridgeNet2).ReferenceBridge("INVITE_EVENT");  -  Edit
+  02:31:38.526    L11: local WarnModule = require(ReplicatedStorage.SharedModules.WarnModule);  -  Edit
+  02:31:38.526  OBJECT: ReplicatedStorage.SharedModules.ThirdWeapon | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2446  -  Edit
+  02:31:38.526    L40:     u2 = u2 or require(ReplicatedStorage.SharedModules.Release);  -  Edit
+  02:31:38.526    L53:     u3 = u3 or require(ReplicatedStorage.SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.527  OBJECT: ReplicatedStorage.SharedModules.ThirdWeaponVisual | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 15556  -  Edit
+  02:31:38.527    L8: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.527    L9: local ClientData = require(SharedModules.ClientData);  -  Edit
+  02:31:38.527    L10: local ThirdWeapon = require(SharedModules.ThirdWeapon);  -  Edit
+  02:31:38.527    L11: local WeaponsInfo = require(ReplicatedStorage.Indexer.WeaponsInfo);  -  Edit
+  02:31:38.527  OBJECT: ReplicatedStorage.SharedModules.HouseAdsClient | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4315  -  Edit
+  02:31:38.527    L7: local BridgeNet2 = require(ReplicatedStorage:WaitForChild("BridgeNet2"));  -  Edit
+  02:31:38.527    L8: local HouseAdsInfo = require(ReplicatedStorage:WaitForChild("Indexer"):WaitForChild("HouseAdsInfo"));  -  Edit
+  02:31:38.527    L9: local u1 = BridgeNet2.ReferenceBridge(HouseAdsInfo.Bridge);  -  Edit
+  02:31:38.527  OBJECT: ReplicatedStorage.SharedModules.HouseAdsMedia | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9621  -  Edit
+  02:31:38.527    L7: local HouseAdsInfo = require(ReplicatedStorage:WaitForChild("Indexer"):WaitForChild("HouseAdsInfo"));  -  Edit
+  02:31:38.528  OBJECT: ReplicatedStorage.SharedModules.SpinWheelRules | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7481  -  Edit
+  02:31:38.528    L4: local Release = require(script.Parent.Release);  -  Edit
+  02:31:38.528    L5: local Spin = require(Indexer.DailyRewards).Spin;  -  Edit
+  02:31:38.528    L6: local MapInfo = require(Indexer.MapInfo);  -  Edit
+  02:31:38.528    L7: local Normal = require(Indexer.QuestsInfo).Normal;  -  Edit
+  02:31:38.528    L8: local ItemsInfo = require(Indexer.ItemsInfo);  -  Edit
+  02:31:38.528    L9: local MountsInfo = require(Indexer.MountsInfo);  -  Edit
+  02:31:38.528  OBJECT: ReplicatedStorage.SharedModules.SpinWheelClient | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1680  -  Edit
+  02:31:38.528    L5: local ClientData = require(script.Parent.ClientData);  -  Edit
+  02:31:38.528    L6: local SpinWheelRules = require(script.Parent.SpinWheelRules);  -  Edit
+  02:31:38.528    L7: local PaidRandom = require(script.Parent.PaidRandom);  -  Edit
+  02:31:38.528    L8: local u1 = require(ReplicatedStorage.BridgeNet2).ReferenceBridge("GENERAL_EVENT");  -  Edit
+  02:31:38.529  OBJECT: ReplicatedStorage.SharedModules.Others.GuiFunctions | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 27984  -  Edit
+  02:31:38.529    L11: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.529    L12: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.529    L13: local DamageFunctions = require(SharedModules.DamageFunctions);  -  Edit
+  02:31:38.529    L14: local PetsService = require(SharedModules.PetsService);  -  Edit
+  02:31:38.529    L15: local UICreation = require(SharedModules.UICreation);  -  Edit
+  02:31:38.529    L16: local UiLayers = require(SharedModules.Others.UiLayers);  -  Edit
+  02:31:38.529    L775:     require(SharedModules.Others.GuiClassic).Install(u8);  -  Edit
+  02:31:38.529    L806:                     require(SharedModules.UpdateModule).UpdateItemShop("Open", {  -  Edit
+  02:31:38.529    L813:                     require(SharedModules.ButtonsModule).GachaButtons("Open", {  -  Edit
+  02:31:38.529    L820:                     require(SharedModules.ButtonsModule).BasicUpgradeButton("Open", {  -  Edit
+  02:31:38.529    L827:                     require(SharedModules.UpdateModule).UpdateDungeon("Open", {  -  Edit
+  02:31:38.529    L888:     local UiMode = require(SharedModules.Others.UiMode);  -  Edit
+  02:31:38.529  OBJECT: ReplicatedStorage.SharedModules.Others.KeyModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7286  -  Edit
+  02:31:38.529    L10: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.529    L11: require(SharedModules.CooldownModule);  -  Edit
+  02:31:38.529    L12: local KeyInfo = require(Indexer.KeyInfo);  -  Edit
+  02:31:38.529    L13: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.529  OBJECT: ReplicatedStorage.SharedModules.Others.MusicModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3953  -  Edit
+  02:31:38.529    L7: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.529    L8: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.530  OBJECT: ReplicatedStorage.SharedModules.Others.SettingsModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7934  -  Edit
+  02:31:38.530    L9: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.530    L10: local EnemyController = require(SharedModules.Enemies.EnemyController);  -  Edit
+  02:31:38.530    L11: local PetsController = require(SharedModules.Pets.PetsController);  -  Edit
+  02:31:38.530    L12: local ClientData = require(SharedModules.ClientData);  -  Edit
+  02:31:38.530    L13: local BridgeNet2 = require(ReplicatedStorage.BridgeNet2);  -  Edit
+  02:31:38.530    L14: BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
+  02:31:38.530    L15: local u1 = BridgeNet2.ReferenceBridge("PET_EVENT");  -  Edit
+  02:31:38.530    L16: require(ReplicatedStorage.Indexer.SettingsMenu);  -  Edit
+  02:31:38.530    L154:     require(SharedModules.WarnModule).Warn({  -  Edit
+  02:31:38.530    L190:     require(SharedModules.Others.MusicModule).Refresh();  -  Edit
+  02:31:38.530  OBJECT: ReplicatedStorage.SharedModules.Others.Interactions | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 22670  -  Edit
+  02:31:38.530    L11: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.530    L12: local UtilityEffects = require(ReplicatedStorage.Effects.UtilityEffects);  -  Edit
+  02:31:38.530    L13: local WarnModule = require(SharedModules.WarnModule);  -  Edit
+  02:31:38.530    L14: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.530    L15: local BridgeNet2 = require(ReplicatedStorage.BridgeNet2);  -  Edit
+  02:31:38.531    L16: local MapInfo = require(Indexer.MapInfo);  -  Edit
+  02:31:38.531    L17: local u1 = BridgeNet2.ReferenceBridge("GENERAL_EVENT");  -  Edit
+  02:31:38.531    L18: local u2 = BridgeNet2.ReferenceBridge("PET_EVENT");  -  Edit
+  02:31:38.531    L188:             u17.Model.SpawnPrompt.RequiresLineOfSight = false;  -  Edit
+  02:31:38.531    L197:             ProximityPrompt.RequiresLineOfSight = false;  -  Edit
+  02:31:38.531    L241:             ProximityPrompt.RequiresLineOfSight = false;  -  Edit
+  02:31:38.531    L267:                 u17.Model.SpawnPrompt.RequiresLineOfSight = false;  -  Edit
+  02:31:38.531    L276:                 ProximityPrompt.RequiresLineOfSight = false;  -  Edit
+  02:31:38.531    L320:                 ProximityPrompt.RequiresLineOfSight = false;  -  Edit
+  02:31:38.531  OBJECT: ReplicatedStorage.SharedModules.Others.SimpleDps | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3425  -  Edit
+  02:31:38.531    L5: local InfiniteMath = require(ReplicatedStorage.InfiniteMath);  -  Edit
+  02:31:38.531  OBJECT: ReplicatedStorage.SharedModules.Others.AnalyticsClient | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2229  -  Edit
+  02:31:38.531    L4: local u1 = require(ReplicatedStorage.BridgeNet2).ReferenceBridge("ANALYTICS_EVENT");  -  Edit
+  02:31:38.531  OBJECT: ReplicatedStorage.SharedModules.Others.DataCodec | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3894  -  Edit
+  02:31:38.531    L4: local InfiniteMath = require(ReplicatedStorage:WaitForChild("InfiniteMath"));  -  Edit
+  02:31:38.531  OBJECT: ReplicatedStorage.SharedModules.Others.ExpeditionCore | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 17046  -  Edit
+  02:31:38.531    L4: local InfiniteMath = require(ReplicatedStorage:WaitForChild("InfiniteMath"));  -  Edit
+  02:31:38.531    L5: local ExpeditionsInfo = require(ReplicatedStorage:WaitForChild("Indexer"):WaitForChild("ExpeditionsInfo"));  -  Edit
+  02:31:38.532    L6: local LimitBreak = require(ReplicatedStorage:WaitForChild("Indexer"):WaitForChild("LimitBreak"));  -  Edit
+  02:31:38.532    L153:     local v34 = InfiniteMath.new(InfiniteMath.max(InfiniteMath.floor(InfiniteMath.new(p28 or 0) * v33), v31.MinRequiredDamage));  -  Edit
+  02:31:38.532    L253:         RequiredDamage = v34,  -  Edit
+  02:31:38.532    L291:     v59.RequiredDamage = v59.RequiredDamage:ScientificNotation(nil, false);  -  Edit
+  02:31:38.532    L470:         local SkillTree = require(ReplicatedStorage.Indexer.SkillTree);  -  Edit
+  02:31:38.533  OBJECT: ReplicatedStorage.SharedModules.Others.UiLayers | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 44453  -  Edit
+  02:31:38.533    L7: local UiMode = require(script.Parent:WaitForChild("UiMode"));  -  Edit
+  02:31:38.533    L638:     RemoteEvent.OnServerEvent:Connect(u11.Serve);  -  Edit
+  02:31:38.533    L864:     RemoteEvent.OnServerEvent:Connect(function(p110) -- Line: 673  -  Edit
+  02:31:38.533  OBJECT: ReplicatedStorage.SharedModules.Others.GameSounds | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5745  -  Edit
+  02:31:38.533    L8: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.534  OBJECT: ReplicatedStorage.SharedModules.Others.GuiClassic | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 49204  -  Edit
+  02:31:38.534    L12: local Maid = require(SharedModules.Others.Maid);  -  Edit
+  02:31:38.534    L13: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.534    L14: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.534    L15: local DamageFunctions = require(SharedModules.DamageFunctions);  -  Edit
+  02:31:38.534    L16: local AnalyticsClient = require(SharedModules.Others.AnalyticsClient);  -  Edit
+  02:31:38.534    L17: local BasicInfos = require(Indexer.BasicInfos);  -  Edit
+  02:31:38.534    L102:     local success, result = pcall(require, ReplicatedStorage.__OthersModules.TopbarPlus.Icon);  -  Edit
+  02:31:38.534    L195:     local success, result = pcall(require, SharedModules.UpdateModule.Systems.CardList);  -  Edit
+  02:31:38.534    L216:                 require(SharedModules.ButtonsModule)[u31](nil, {  -  Edit
+  02:31:38.534    L266:             require(SharedModules.ButtonsModule)[u34](nil, {  -  Edit
+  02:31:38.534    L299:                 require(SharedModules.ButtonsModule)[u36](nil, {  -  Edit
+  02:31:38.534    L975:             require(SharedModules.WarnModule).Warn({  -  Edit
+  02:31:38.534    L1065:             require(SharedModules.WarnModule).Warn({  -  Edit
+  02:31:38.534    L1390:             if RankInfo2 == "N" and (p153.Info.Name ~= "Monarch" and p153.Info.Name ~= "Dad Monarch") or (p153.Rank or 1) >= (require(Indexer.BalanceInfo).MaxSUpgrade or (1 / 0)) then  -  Edit
+  02:31:38.534    L1422:         local success, result = pcall(require, SharedModules.UpdateModule.Systems.CardList);  -  Edit
+  02:31:38.534    L1438:         local success, result = pcall(require, SharedModules.UpdateModule.Systems.CardList);  -  Edit
+  02:31:38.535  OBJECT: ReplicatedStorage.SharedModules.Others.AssetsByPlace | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 16116  -  Edit
+  02:31:38.535    L303:         RemoteEvent.OnServerEvent:Connect(OnFetch);  -  Edit
+  02:31:38.536  OBJECT: ReplicatedStorage.SharedModules.Pets.PetClass | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 46577  -  Edit
+  02:31:38.536    L15: local PetBillboardClass = require(SharedModules.Pets.PetBillboardClass);  -  Edit
+  02:31:38.536    L16: local PetPosition = require(SharedModules.Pets.PetPosition);  -  Edit
+  02:31:38.536    L17: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.536    L18: local PetsService = require(SharedModules.PetsService);  -  Edit
+  02:31:38.536    L19: local WeaponsModule = require(SharedModules.WeaponsModule);  -  Edit
+  02:31:38.536    L20: local GenericEffects = require(Effects.GenericEffects);  -  Edit
+  02:31:38.536    L21: local PetsInfo = require(Indexer.PetsInfo);  -  Edit
+  02:31:38.536    L22: local SkinsInfo = require(Indexer.SkinsInfo);  -  Edit
+  02:31:38.536    L23: local ShadowStats = require(Indexer.ShadowStats);  -  Edit
+  02:31:38.536    L24: local Passive = require(Indexer.SpectralForge).Passive;  -  Edit
+  02:31:38.536    L25: local u1 = require(Indexer.SpectralForge).Soul or Passive;  -  Edit
+  02:31:38.536    L26: local u2 = require(Indexer.SpectralForge).Eclipsed or u1;  -  Edit
+  02:31:38.536    L163:         v32.RequiresNeck = false;  -  Edit
+  02:31:38.536  OBJECT: ReplicatedStorage.SharedModules.Pets.PetBillboardClass | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8918  -  Edit
+  02:31:38.536    L7: local ExtraFunctions = require(ReplicatedStorage.SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.536    L8: local PetsInfo = require(Indexer.PetsInfo);  -  Edit
+  02:31:38.538  OBJECT: ReplicatedStorage.SharedModules.Pets.PetsController | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 63688  -  Edit
+  02:31:38.538    L14: local PetsService = require(SharedModules.PetsService);  -  Edit
+  02:31:38.538    L15: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.538    L16: local BridgeNet2 = require(ReplicatedStorage.BridgeNet2);  -  Edit
+  02:31:38.538    L17: local PetClass = require(SharedModules.Pets.PetClass);  -  Edit
+  02:31:38.538    L18: local PetPosition = require(SharedModules.Pets.PetPosition);  -  Edit
+  02:31:38.538    L19: local TargetGate = require(SharedModules.Pets.TargetGate);  -  Edit
+  02:31:38.538    L20: local UltSound = require(Effects.UltSound);  -  Edit
+  02:31:38.538    L21: local GameSounds = require(SharedModules.Others.GameSounds);  -  Edit
+  02:31:38.538    L22: local ClientData = require(SharedModules.ClientData);  -  Edit
+  02:31:38.538    L23: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.538    L24: local EnemyLocal = require(SharedModules.Enemies.EnemyLocal);  -  Edit
+  02:31:38.539    L25: local u1 = BridgeNet2.ReferenceBridge("PET_EVENT");  -  Edit
+  02:31:38.539    L492:             local success, result = pcall(require, IsLocal);  -  Edit
+  02:31:38.539    L2008:             require(Effects.UltAssets).Ensure("Ults", u283.Name);  -  Edit
+  02:31:38.539    L2009:             require(u283)(Model, u285, u281);  -  Edit
+  02:31:38.539    L2306: Players.PlayerAdded:Connect(WatchPlayer);  -  Edit
+  02:31:38.541  OBJECT: ReplicatedStorage.SharedModules.Enemies.EnemyController | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 69051  -  Edit
+  02:31:38.541    L11: local BridgeNet2 = require(ReplicatedStorage.BridgeNet2);  -  Edit
+  02:31:38.541    L12: local ClientData = require(SharedModules.ClientData);  -  Edit
+  02:31:38.541    L13: local PetsService = require(SharedModules.PetsService);  -  Edit
+  02:31:38.541    L14: local GenericEffects = require(Effects.GenericEffects);  -  Edit
+  02:31:38.541    L15: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.541    L16: local BalanceInfo = require(ReplicatedStorage.Indexer.BalanceInfo);  -  Edit
+  02:31:38.541    L17: local EnemyClass = require(SharedModules.Enemies.EnemyClass);  -  Edit
+  02:31:38.541    L18: local EnemyLocal = require(SharedModules.Enemies.EnemyLocal);  -  Edit
+  02:31:38.541    L19: local EnemyHealthBar = require(SharedModules.Enemies.EnemyHealthBar);  -  Edit
+  02:31:38.541    L20: local EnemyInfo = require(ReplicatedStorage.Indexer.EnemyInfo);  -  Edit
+  02:31:38.541    L21: local GameSounds = require(SharedModules.Others.GameSounds);  -  Edit
+  02:31:38.541    L22: local v1 = BridgeNet2.ReferenceBridge("ENEMY_EVENT");  -  Edit
+  02:31:38.541  OBJECT: ReplicatedStorage.SharedModules.Enemies.EnemyHealthBar | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 11617  -  Edit
+  02:31:38.541    L8: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.541    L301:             u1 = u1 or require(ReplicatedStorage:WaitForChild("InfiniteMath", 5));  -  Edit
+  02:31:38.542  OBJECT: ReplicatedStorage.SharedModules.Enemies.EnemyClass | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 37109  -  Edit
+  02:31:38.542    L11: local EnemyHealthBar = require(SharedModules.Enemies.EnemyHealthBar);  -  Edit
+  02:31:38.542    L12: local EnemyKits = require(SharedModules.Enemies.EnemyKits);  -  Edit
+  02:31:38.542    L13: local EnemyLocal = require(SharedModules.Enemies.EnemyLocal);  -  Edit
+  02:31:38.542    L14: local EnemyInfo = require(Indexer.EnemyInfo);  -  Edit
+  02:31:38.542    L15: local PetsInfo = require(Indexer.PetsInfo);  -  Edit
+  02:31:38.542    L197:         v38.RequiresNeck = false;  -  Edit
+  02:31:38.543  OBJECT: ReplicatedStorage.SharedModules.Enemies.EnemyKits | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 16477  -  Edit
+  02:31:38.543    L485: u7.Light = require(script.Parent.LightKit);  -  Edit
+  02:31:38.543    L486: local GateKit = require(script.Parent.GateKit);  -  Edit
+  02:31:38.544  OBJECT: ReplicatedStorage.SharedModules.Mounts.FlyingModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 15358  -  Edit
+  02:31:38.544    L7: local ExtraFunctions = require(SharedModules:WaitForChild("ExtraFunctions"));  -  Edit
+  02:31:38.544    L8: local Maid = require(SharedModules.Others.Maid);  -  Edit
+  02:31:38.544    L9: local Rider = require(script.Parent.Rider);  -  Edit
+  02:31:38.544    L10: local Collision = require(script.Parent.Collision);  -  Edit
+  02:31:38.544    L11: local Flying = require(script.Parent.Config).Flying;  -  Edit
+  02:31:38.544    L12: local Burst = require(script.Parent.Config).Burst;  -  Edit
+  02:31:38.544    L13: local MountsInfo = require(ReplicatedStorage.Indexer.MountsInfo);  -  Edit
+  02:31:38.544  OBJECT: ReplicatedStorage.SharedModules.Mounts.GroundModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 13909  -  Edit
+  02:31:38.544    L8: local ExtraFunctions = require(SharedModules:WaitForChild("ExtraFunctions"));  -  Edit
+  02:31:38.544    L9: local Maid = require(SharedModules.Others.Maid);  -  Edit
+  02:31:38.544    L10: local Rider = require(script.Parent.Rider);  -  Edit
+  02:31:38.545    L11: local Collision = require(script.Parent.Collision);  -  Edit
+  02:31:38.545    L12: local Ground = require(script.Parent.Config).Ground;  -  Edit
+  02:31:38.545    L13: local MountsInfo = require(ReplicatedStorage.Indexer.MountsInfo);  -  Edit
+  02:31:38.545  OBJECT: ReplicatedStorage.SharedModules.Mounts.AquaticModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 32611  -  Edit
+  02:31:38.545    L7: local ExtraFunctions = require(SharedModules:WaitForChild("ExtraFunctions"));  -  Edit
+  02:31:38.545    L8: local Maid = require(SharedModules.Others.Maid);  -  Edit
+  02:31:38.545    L9: local Aquatic = require(script.Parent.Config).Aquatic;  -  Edit
+  02:31:38.545    L10: local Burst = require(script.Parent.Config).Burst;  -  Edit
+  02:31:38.545    L14:     u1 = require(script.Parent.Rider);  -  Edit
+  02:31:38.546    L19: local MountsInfo = require(ReplicatedStorage.Indexer.MountsInfo);  -  Edit
+  02:31:38.546    L38:     local success, result = pcall(require, p5);  -  Edit
+  02:31:38.546    L92:     task.spawn(require(Modules).Dismount, p14);  -  Edit
+  02:31:38.546    L419:         local success, result = pcall(require, p85);  -  Edit
+  02:31:38.546  OBJECT: ReplicatedStorage.SharedModules.Mounts.Rider | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10348  -  Edit
+  02:31:38.546    L8: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.546    L9: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.546    L10: local KeyModule = require(SharedModules.Others.KeyModule);  -  Edit
+  02:31:38.546    L11: local GenericEffects = require(ReplicatedStorage.Effects.GenericEffects);  -  Edit
+  02:31:38.546    L12: local Config = require(script.Parent.Config);  -  Edit
+  02:31:38.546    L13: local GameSounds = require(SharedModules.Others.GameSounds);  -  Edit
+  02:31:38.546    L44:             PlayerScripts = require(PlayerScripts):GetControls();  -  Edit
+  02:31:38.546    L169:                 PlayerScripts = require(PlayerScripts):GetControls();  -  Edit
+  02:31:38.546  OBJECT: ReplicatedStorage.SharedModules.Mounts.Collision | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5407  -  Edit
+  02:31:38.547    L3: local Collision = require(script.Parent.Config).Collision;  -  Edit
+  02:31:38.547  OBJECT: ReplicatedStorage.SharedModules.GuildBase.Grid | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 12557  -  Edit
+  02:31:38.547    L4: local GuildBaseInfo = require(ReplicatedStorage.Indexer.GuildBaseInfo);  -  Edit
+  02:31:38.547  OBJECT: ReplicatedStorage.SharedModules.GuildBase.Bonus | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4730  -  Edit
+  02:31:38.547    L4: local GuildBaseInfo = require(ReplicatedStorage.Indexer.GuildBaseInfo);  -  Edit
+  02:31:38.548  OBJECT: ReplicatedStorage.SharedModules.GuildBase.Rooms | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 33976  -  Edit
+  02:31:38.548    L4: local GuildBaseInfo = require(ReplicatedStorage.Indexer.GuildBaseInfo);  -  Edit
+  02:31:38.548    L5: local Grid = require(ReplicatedStorage.SharedModules.GuildBase.Grid);  -  Edit
+  02:31:38.550  OBJECT: ReplicatedStorage.Effects.GenericEffects | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 59054  -  Edit
+  02:31:38.550    L49: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.550    L50: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.550    L51: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.550    L52: local Maid = require(SharedModules.Others.Maid);  -  Edit
+  02:31:38.550    L53: local CooldownModule = require(SharedModules.CooldownModule);  -  Edit
+  02:31:38.550    L54: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.550    L1246:     local GuiFunctions2 = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.550    L1461:         require(SharedModules.WeaponsModule).ApplyVisual(PlayerFromCharacter);  -  Edit
+  02:31:38.551  OBJECT: ReplicatedStorage.Effects.RocksModule | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 31343  -  Edit
+  02:31:38.551    L13: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.551    L14: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.551    L15: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.551    L16: local u1 = require(__OthersModules.PartCache).new(Instance.new("Part"), 100, __Cache);  -  Edit
+  02:31:38.552  OBJECT: ReplicatedStorage.Effects.UtilityEffects | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 41357  -  Edit
+  02:31:38.552    L10: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.552    L11: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.552    L463:         u2 = require(ReplicatedStorage.__OthersModules.CameraShaker);  -  Edit
+  02:31:38.552    L484:         u2 = require(ReplicatedStorage.__OthersModules.CameraShaker);  -  Edit
+  02:31:38.552    L817:     local Maid = require(ReplicatedStorage.SharedModules.Others.Maid);  -  Edit
+  02:31:38.552  OBJECT: ReplicatedStorage.Effects.Bezier | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 13625  -  Edit
+  02:31:38.552    L313:         error("Bezier:CreateVector3Tween() requires an Instance or a table as the first argument!");  -  Edit
+  02:31:38.552    L317:         error("Bezier:CreateVector3Tween() requires a TweenInfo object as the third argument!");  -  Edit
+  02:31:38.552    L362:     error("Bezier:CreateVector3Tween() requires a matching property table with Vector3 or nil property names for the object as the second argument!");  -  Edit
+  02:31:38.552    L371:         error("Bezier:CreateCFrameTween() requires an Instance or a table as the first argument!");  -  Edit
+  02:31:38.552    L375:         error("Bezier:CreateCFrameTween() requires a TweenInfo object as the third argument!");  -  Edit
+  02:31:38.552    L422:     error("Bezier:CreateCFrameTween() requires a matching property table with CFrame or nil property names for the object as the second argument!");  -  Edit
+  02:31:38.552  OBJECT: ReplicatedStorage.Effects.DungeonEffects | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2595  -  Edit
+  02:31:38.552    L13: require(Effects.UtilityEffects);  -  Edit
+  02:31:38.552    L14: require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.552    L15: require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.553    L16: require(SharedModules.Others.Maid);  -  Edit
+  02:31:38.553    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.553    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.553    L19: require(SharedModules.CooldownModule);  -  Edit
+  02:31:38.553  OBJECT: ReplicatedStorage.Effects.StatueEffect | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2553  -  Edit
+  02:31:38.553    L15: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.553    L16: require(Effects.RocksModule);  -  Edit
+  02:31:38.553    L17: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.553    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.553    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.554  OBJECT: ReplicatedStorage.Effects.HallPower | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 43515  -  Edit
+  02:31:38.554    L10: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.554    L27: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.554    L28: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.554    L29: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.554    L30: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.554    L1135:             local success, result = pcall(require, Effects.HallPowers[u192]);  -  Edit
+  02:31:38.554    L1167:                 require(Effects.StatueMoves).Act(u196.Power);  -  Edit
+  02:31:38.554  OBJECT: ReplicatedStorage.Effects.UltAssets | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3636  -  Edit
+  02:31:38.554    L6: local BridgeNet2 = require(ReplicatedStorage.BridgeNet2);  -  Edit
+  02:31:38.554    L7: local UltFolders = require(ReplicatedStorage.Effects.UltFolders);  -  Edit
+  02:31:38.554    L8: local u1 = BridgeNet2.ReferenceBridge("ASSET_EVENT");  -  Edit
+  02:31:38.555  OBJECT: ReplicatedStorage.Effects.UltKit | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 26398  -  Edit
+  02:31:38.555    L12: local SkillKit = require(ReplicatedStorage.__OthersModules.SkillKit);  -  Edit
+  02:31:38.555    L13: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.555    L14: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.555    L59:         local success, result = pcall(require, Indexer.PetsInfo);  -  Edit
+  02:31:38.555    L199:     local v33 = require(Effects.UltAssets).Find(p31.folderName);  -  Edit
+  02:31:38.555    L254:             return require(Effects.UltAssets).Get(u37.folderName);  -  Edit
+  02:31:38.555    L321:             return require(Effects.UltAssets).Get(u47.folderName);  -  Edit
+  02:31:38.555    L441:                     return require(Effects.UltAssets).Get(u67.folderName);  -  Edit
+  02:31:38.555  OBJECT: ReplicatedStorage.Effects.HolyArtsKit | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 11171  -  Edit
+  02:31:38.555    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.556  OBJECT: ReplicatedStorage.Effects.ArchitectAura | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 46740  -  Edit
+  02:31:38.556    L5: local ClientData = require(ReplicatedStorage.SharedModules.ClientData);  -  Edit
+  02:31:38.556    L1392:     Players.PlayerAdded:Connect(function(p178) -- Line: 475, Name: onPlayer  -  Edit
+  02:31:38.558  OBJECT: ReplicatedStorage.Effects.TelegraphFX | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 62957  -  Edit
+  02:31:38.558    L7: local DataAccess = require(ReplicatedStorage.SharedModules.DataAccess);  -  Edit
+  02:31:38.558  OBJECT: ReplicatedStorage.Effects.UltSound | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 16876  -  Edit
+  02:31:38.558    L7: local ExtraFunctions = require(ReplicatedStorage.SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.558    L8: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.559    L120:         local success, result = pcall(require, __OthersModules.SkillKit);  -  Edit
+  02:31:38.559    L250:         local success, result = pcall(require, __OthersModules.SkillKit);  -  Edit
+  02:31:38.559    L357:         local success, result = pcall(require, __OthersModules.SkillKit);  -  Edit
+  02:31:38.560  OBJECT: ReplicatedStorage.Effects.BoatWake | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 32578  -  Edit
+  02:31:38.560    L7: require(SharedModules:WaitForChild("ClientData"));  -  Edit
+  02:31:38.560    L8: local Fit = require(script:WaitForChild("Fit"));  -  Edit
+  02:31:38.560    L9: local Ribbons = require(script:WaitForChild("Ribbons"));  -  Edit
+  02:31:38.560    L10: local MountsInfo = require(ReplicatedStorage:WaitForChild("Indexer"):WaitForChild("MountsInfo"));  -  Edit
+  02:31:38.561  OBJECT: ReplicatedStorage.Effects.StatueAwake | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 27484  -  Edit
+  02:31:38.561    L8: local Release = require(SharedModules.Release);  -  Edit
+  02:31:38.561    L9: local ClientData = require(SharedModules.ClientData);  -  Edit
+  02:31:38.561    L838:                     require(LocalPlayer.PlayerScripts:WaitForChild("PlayerScripts"):WaitForChild("NewUI"):WaitForChild("Screens"):WaitForChild("Index"):WaitForChild("Shared")).Track(  -  Edit
+  02:31:38.561  OBJECT: ReplicatedStorage.Effects.ApexAura | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 17803  -  Edit
+  02:31:38.561    L7: local ClientData = require(SharedModules.ClientData);  -  Edit
+  02:31:38.561    L8: local ApexVisual = require(ReplicatedStorage.Indexer.ApexVisual);  -  Edit
+  02:31:38.561    L9: local Titles = require(ReplicatedStorage.Indexer.TitleInfo).Titles;  -  Edit
+  02:31:38.561    L589:     local success, result = pcall(require, SharedModules.Others.GameSounds);  -  Edit
+  02:31:38.562    L645:     Players.PlayerAdded:Connect(function(p92) -- Line: 488, Name: onPlayer  -  Edit
+  02:31:38.562  OBJECT: ReplicatedStorage.Effects.AngelicKit | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 40071  -  Edit
+  02:31:38.562    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.562    L109:         v15 = require(Effects.UltAssets).Find(p13.folderName) or nil;  -  Edit
+  02:31:38.562    L144:             return require(Effects.UltAssets).Get(u16);  -  Edit
+  02:31:38.562    L1456:         local success, result = pcall(require, Effects.RocksModule);  -  Edit
+  02:31:38.563  OBJECT: ReplicatedStorage.Effects.VeteranAura | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 26492  -  Edit
+  02:31:38.563    L6: local ClientData = require(ReplicatedStorage.SharedModules.ClientData);  -  Edit
+  02:31:38.563    L7: local VeteranVisual = require(ReplicatedStorage.Indexer.VeteranVisual);  -  Edit
+  02:31:38.563    L927:     Players.PlayerAdded:Connect(function(p142) -- Line: 572, Name: onPlayer  -  Edit
+  02:31:38.564  OBJECT: ReplicatedStorage.Effects.RankAura | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 30162  -  Edit
+  02:31:38.564    L6: local ClientData = require(ReplicatedStorage.SharedModules.ClientData);  -  Edit
+  02:31:38.564    L7: local RankVisual = require(ReplicatedStorage.Indexer.RankVisual);  -  Edit
+  02:31:38.564    L1099:     Players.PlayerAdded:Connect(Track);  -  Edit
+  02:31:38.564  OBJECT: ReplicatedStorage.Effects.Ults.Ace | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2878  -  Edit
+  02:31:38.564    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ace");  -  Edit
+  02:31:38.564    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.564    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.564    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.564    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.564    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.564  OBJECT: ReplicatedStorage.Effects.Ults.JinWoo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7278  -  Edit
+  02:31:38.564    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("JinWoo");  -  Edit
+  02:31:38.564    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.564    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.564    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.564    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.564    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.564  OBJECT: ReplicatedStorage.Effects.Ults.Goku | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2605  -  Edit
+  02:31:38.564    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kame");  -  Edit
+  02:31:38.564    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.564    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.565    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.565    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.565    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.565  OBJECT: ReplicatedStorage.Effects.Ults.Freeza | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4706  -  Edit
+  02:31:38.565    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Freeza");  -  Edit
+  02:31:38.565    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.565    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.565    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.565    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.565    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.565  OBJECT: ReplicatedStorage.Effects.Ults.Mihalk | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2792  -  Edit
+  02:31:38.565    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Mihalk");  -  Edit
+  02:31:38.565    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.565    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.565    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.565    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.565    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.565  OBJECT: ReplicatedStorage.Effects.Ults.Igris | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2606  -  Edit
+  02:31:38.565    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Igris");  -  Edit
+  02:31:38.565    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.565    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.565    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.565    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.565    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.565  OBJECT: ReplicatedStorage.Effects.Ults.Luffy | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6028  -  Edit
+  02:31:38.565    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Luffy");  -  Edit
+  02:31:38.565    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.565    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.565    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.565    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.565    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.566  OBJECT: ReplicatedStorage.Effects.Ults.JongIn | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5460  -  Edit
+  02:31:38.566    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("JongIn");  -  Edit
+  02:31:38.566    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.566    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.566    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.566    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.566    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.566  OBJECT: ReplicatedStorage.Effects.Ults.Kargalgan | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7734  -  Edit
+  02:31:38.566    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kargalgan");  -  Edit
+  02:31:38.566    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.566    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.566    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.566    L17: local Bezier = require(Effects.Bezier);  -  Edit
+  02:31:38.566    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.566    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.566  OBJECT: ReplicatedStorage.Effects.Ults.Andre | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2878  -  Edit
+  02:31:38.566    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Andre");  -  Edit
+  02:31:38.566    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.566    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.566    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.566    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.566    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.566  OBJECT: ReplicatedStorage.Effects.Ults.Dongsoo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3484  -  Edit
+  02:31:38.566    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Dongsoo");  -  Edit
+  02:31:38.566    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.566    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.566    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.566    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.566    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.566  OBJECT: ReplicatedStorage.Effects.Ults.Gunhee | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2824  -  Edit
+  02:31:38.566    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Gunhee");  -  Edit
+  02:31:38.567    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.567    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.567    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.567    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.567    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.567  OBJECT: ReplicatedStorage.Effects.Ults.Ulquiorra | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4775  -  Edit
+  02:31:38.567    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ulquiorra");  -  Edit
+  02:31:38.567    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.567    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.567    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.567    L17: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.567    L18: local LightningBolt = require(__OthersModules.LightningBolt);  -  Edit
+  02:31:38.567    L19: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.567    L20: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.567  OBJECT: ReplicatedStorage.Effects.Ults.Renji | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2599  -  Edit
+  02:31:38.567    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Renji");  -  Edit
+  02:31:38.567    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.567    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.567    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.567    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.567    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.567  OBJECT: ReplicatedStorage.Effects.Ults.Kizaru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6654  -  Edit
+  02:31:38.567    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kizaru");  -  Edit
+  02:31:38.567    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.567    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.567    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.567    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.567    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.568  OBJECT: ReplicatedStorage.Effects.Ults.Luck | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5931  -  Edit
+  02:31:38.568    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Luck");  -  Edit
+  02:31:38.568    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.568    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.568    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.568    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.568    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.568  OBJECT: ReplicatedStorage.Effects.Ults.Noelle | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8579  -  Edit
+  02:31:38.568    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Noelle");  -  Edit
+  02:31:38.568    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.568    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.568    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.568    L17: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.568    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.568    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.568  OBJECT: ReplicatedStorage.Effects.Ults.Yuno | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3058  -  Edit
+  02:31:38.568    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yuno");  -  Edit
+  02:31:38.568    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.568    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.568    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.568    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.568    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.568  OBJECT: ReplicatedStorage.Effects.Ults.Power | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2274  -  Edit
+  02:31:38.568    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Power");  -  Edit
+  02:31:38.568    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.568    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.569    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.569    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.569    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.569    L19: require(Effects.Ults.Aki);  -  Edit
+  02:31:38.569    L20: require(Effects.Ults.Angel);  -  Edit
+  02:31:38.569  OBJECT: ReplicatedStorage.Effects.Ults.Genos | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2871  -  Edit
+  02:31:38.569    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Genos");  -  Edit
+  02:31:38.569    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.569    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.569    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.569    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.569    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.569  OBJECT: ReplicatedStorage.Effects.Ults.Kame | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2605  -  Edit
+  02:31:38.569    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kame");  -  Edit
+  02:31:38.569    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.569    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.569    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.569    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.569    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.569  OBJECT: ReplicatedStorage.Effects.Ults.Piccolo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2582  -  Edit
+  02:31:38.569    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Piccolo");  -  Edit
+  02:31:38.569    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.569    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.569    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.569    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.569    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.569  OBJECT: ReplicatedStorage.Effects.Ults.Pitou | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3417  -  Edit
+  02:31:38.569    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Pitou");  -  Edit
+  02:31:38.569    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.569    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.569    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.569    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.569    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.569  OBJECT: ReplicatedStorage.Effects.Ults.Sakura | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3330  -  Edit
+  02:31:38.570    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Sakura");  -  Edit
+  02:31:38.570    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.570    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.570    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.570    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.570    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.570  OBJECT: ReplicatedStorage.Effects.Ults.Arlong | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1483  -  Edit
+  02:31:38.570    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Arlong");  -  Edit
+  02:31:38.570    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.570    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.570    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.570    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.570    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.570  OBJECT: ReplicatedStorage.Effects.Ults.Itachi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1600  -  Edit
+  02:31:38.570    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Itachi");  -  Edit
+  02:31:38.570    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.570    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.570    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.570    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.570    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.570  OBJECT: ReplicatedStorage.Effects.Ults.Byakuya | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1365  -  Edit
+  02:31:38.570    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Byakuya");  -  Edit
+  02:31:38.570    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.570    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.570    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.570    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.570    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.570  OBJECT: ReplicatedStorage.Effects.Ults.Enel | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2145  -  Edit
+  02:31:38.570    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Enel");  -  Edit
+  02:31:38.570    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.570    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.570    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.570    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.570    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.570  OBJECT: ReplicatedStorage.Effects.Ults.Jolyne | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6284  -  Edit
+  02:31:38.571    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Jolyne");  -  Edit
+  02:31:38.571    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.571    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.571    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.571    L17: local Bezier = require(Effects.Bezier);  -  Edit
+  02:31:38.571    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.571    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.571  OBJECT: ReplicatedStorage.Effects.Ults.Josuke | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9407  -  Edit
+  02:31:38.571    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Josuke");  -  Edit
+  02:31:38.571    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.571    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.571    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.571    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.571    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.571    L19: local Bezier = require(Effects.Bezier);  -  Edit
+  02:31:38.571  OBJECT: ReplicatedStorage.Effects.Ults.Angel | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2011  -  Edit
+  02:31:38.571    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Angel");  -  Edit
+  02:31:38.571    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.571    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.571    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.571    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.571    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.571  OBJECT: ReplicatedStorage.Effects.Ults.Aki | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2099  -  Edit
+  02:31:38.571    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Aki");  -  Edit
+  02:31:38.571    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.571    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.571    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.571    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.571    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.571  OBJECT: ReplicatedStorage.Effects.Ults.Reze | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2261  -  Edit
+  02:31:38.571    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Reze");  -  Edit
+  02:31:38.571    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.571    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.571    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.571    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.571    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.572  OBJECT: ReplicatedStorage.Effects.Ults.Jotaro | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6009  -  Edit
+  02:31:38.572    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Jotaro");  -  Edit
+  02:31:38.572    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.572    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.572    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.572    L17: local Bezier = require(Effects.Bezier);  -  Edit
+  02:31:38.572    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.572    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.572  OBJECT: ReplicatedStorage.Effects.Ults.Dio | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8898  -  Edit
+  02:31:38.572    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Dio");  -  Edit
+  02:31:38.572    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.572    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.572    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.572    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.572    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.572  OBJECT: ReplicatedStorage.Effects.Ults.DioOverHeaven | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2477  -  Edit
+  02:31:38.572    L12: require(ReplicatedStorage.Effects.UltAssets).Ref("Reze");  -  Edit
+  02:31:38.572    L14: require(Effects.UtilityEffects);  -  Edit
+  02:31:38.572    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.572    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.572    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.572    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.572  OBJECT: ReplicatedStorage.Effects.Ults.Pucci | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8950  -  Edit
+  02:31:38.572    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Pucci");  -  Edit
+  02:31:38.572    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.572    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.572    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.572    L17: local Bezier = require(Effects.Bezier);  -  Edit
+  02:31:38.573    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.573    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.573  OBJECT: ReplicatedStorage.Effects.Ults.Diavolo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6473  -  Edit
+  02:31:38.573    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Diavolo");  -  Edit
+  02:31:38.573    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.573    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.573    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.573    L17: local Bezier = require(Effects.Bezier);  -  Edit
+  02:31:38.573    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.573    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.573  OBJECT: ReplicatedStorage.Effects.Ults.Orochimaru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2832  -  Edit
+  02:31:38.573    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Orochimaru");  -  Edit
+  02:31:38.573    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.573    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.573    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.573    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.573    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.573  OBJECT: ReplicatedStorage.Effects.Ults.Pain | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5715  -  Edit
+  02:31:38.573    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Pain");  -  Edit
+  02:31:38.573    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.573    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.573    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.573    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.573    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.573  OBJECT: ReplicatedStorage.Effects.Ults.Madara | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7845  -  Edit
+  02:31:38.573    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Madara");  -  Edit
+  02:31:38.573    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.573    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.573    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.574    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.574    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.574  OBJECT: ReplicatedStorage.Effects.Ults.Naruto | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4687  -  Edit
+  02:31:38.574    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Naruto");  -  Edit
+  02:31:38.574    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.574    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.574    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.574    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.574    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.574  OBJECT: ReplicatedStorage.Effects.Ults.Baek | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2929  -  Edit
+  02:31:38.574    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Baek");  -  Edit
+  02:31:38.574    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.574    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.574    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.574    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.574    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.574  OBJECT: ReplicatedStorage.Effects.Ults.Uryu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8494  -  Edit
+  02:31:38.574    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Uryu");  -  Edit
+  02:31:38.574    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.574    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.574    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.574    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.574    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.574  OBJECT: ReplicatedStorage.Effects.Ults.RedAnt | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3005  -  Edit
+  02:31:38.574    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("RedAnt");  -  Edit
+  02:31:38.574    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.574    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.574    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.574    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.574    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.574  OBJECT: ReplicatedStorage.Effects.Ults.AntQueen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3338  -  Edit
+  02:31:38.575    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("AntQueen");  -  Edit
+  02:31:38.575    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.575    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.575    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.575    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.575    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.575  OBJECT: ReplicatedStorage.Effects.Ults.Beru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14734  -  Edit
+  02:31:38.575    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Beru");  -  Edit
+  02:31:38.575    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.575    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.575    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.575    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.575    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.575  OBJECT: ReplicatedStorage.Effects.Ults.Julius | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6906  -  Edit
+  02:31:38.575    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Julius");  -  Edit
+  02:31:38.575    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.575    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.575    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.575    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.575    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.576  OBJECT: ReplicatedStorage.Effects.Ults.Denji | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5074  -  Edit
+  02:31:38.576    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Denji");  -  Edit
+  02:31:38.576    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.576    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.576    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.576    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.576    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.576  OBJECT: ReplicatedStorage.Effects.Ults.Cell | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2228  -  Edit
+  02:31:38.576    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Cell");  -  Edit
+  02:31:38.576    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.576    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.576    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.576    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.576    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.576  OBJECT: ReplicatedStorage.Effects.Ults.Esil | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2258  -  Edit
+  02:31:38.576    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Esil");  -  Edit
+  02:31:38.576    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.576    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.576    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.576    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.576    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.576  OBJECT: ReplicatedStorage.Effects.Ults.Metus | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2520  -  Edit
+  02:31:38.576    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Metus");  -  Edit
+  02:31:38.576    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.576    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.576    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.576    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.576    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.577  OBJECT: ReplicatedStorage.Effects.Ults.Vulcan | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2042  -  Edit
+  02:31:38.577    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Vulcan");  -  Edit
+  02:31:38.577    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.577    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.577    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.577    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.577    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.577  OBJECT: ReplicatedStorage.Effects.Ults.Baran | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2886  -  Edit
+  02:31:38.577    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Baram");  -  Edit
+  02:31:38.577    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.577    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.577    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.577    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.577    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.577  OBJECT: ReplicatedStorage.Effects.Ults.Tornado | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3723  -  Edit
+  02:31:38.577    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Tornado");  -  Edit
+  02:31:38.577    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.577    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.577    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.577    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.577    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.577  OBJECT: ReplicatedStorage.Effects.Ults.Saitama | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3455  -  Edit
+  02:31:38.577    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Saitama");  -  Edit
+  02:31:38.577    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.577    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.577    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.578    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.578    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.578  OBJECT: ReplicatedStorage.Effects.Ults.Mumem | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4367  -  Edit
+  02:31:38.578    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Mumem");  -  Edit
+  02:31:38.578    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.578    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.578    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.578    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.578    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.578  OBJECT: ReplicatedStorage.Effects.Ults.Tank | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3333  -  Edit
+  02:31:38.578    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Tank");  -  Edit
+  02:31:38.578    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.578    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.578    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.578    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.578    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.578  OBJECT: ReplicatedStorage.Effects.Ults.Baraka | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4032  -  Edit
+  02:31:38.578    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Baraka");  -  Edit
+  02:31:38.578    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.578    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.578    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.578    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.578    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.578  OBJECT: ReplicatedStorage.Effects.Ults.Elf2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6895  -  Edit
+  02:31:38.578    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Elf2");  -  Edit
+  02:31:38.579    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.579    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.579    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.579    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.579    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.579  OBJECT: ReplicatedStorage.Effects.Ults.Elf1 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1377  -  Edit
+  02:31:38.579    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Elf1");  -  Edit
+  02:31:38.579    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.579    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.579    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.579    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.579    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.579  OBJECT: ReplicatedStorage.Effects.Ults.Sillad | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4345  -  Edit
+  02:31:38.579    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Sillad");  -  Edit
+  02:31:38.579    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.579    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.579    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.579    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.579    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.579  OBJECT: ReplicatedStorage.Effects.Ults.Aira | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4048  -  Edit
+  02:31:38.579    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Aira");  -  Edit
+  02:31:38.579    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.579    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.579    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.579    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.579    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.579  OBJECT: ReplicatedStorage.Effects.Ults.Mantis | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2225  -  Edit
+  02:31:38.579    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Mantis");  -  Edit
+  02:31:38.579    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.580    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.580    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.580    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.580    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.580  OBJECT: ReplicatedStorage.Effects.Ults.Momo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2187  -  Edit
+  02:31:38.580    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Momo");  -  Edit
+  02:31:38.580    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.580    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.580    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.580    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.580    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.580  OBJECT: ReplicatedStorage.Effects.Ults.Okarun | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2228  -  Edit
+  02:31:38.580    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Okarun");  -  Edit
+  02:31:38.580    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.580    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.580    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.580    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.580    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.580  OBJECT: ReplicatedStorage.Effects.Ults.Christopher | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2582  -  Edit
+  02:31:38.580    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Christopher");  -  Edit
+  02:31:38.580    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.580    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.580    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.580    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.580    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.580  OBJECT: ReplicatedStorage.Effects.Ults.Chae | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2540  -  Edit
+  02:31:38.580    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Chae");  -  Edit
+  02:31:38.580    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.580    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.580    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.580    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.580    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.580  OBJECT: ReplicatedStorage.Effects.Ults.Yuri | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1608  -  Edit
+  02:31:38.580    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yuri");  -  Edit
+  02:31:38.580    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.580    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.580    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.581    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.581    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.581  OBJECT: ReplicatedStorage.Effects.Ults.Lennart | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3717  -  Edit
+  02:31:38.581    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Lennard");  -  Edit
+  02:31:38.581    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.581    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.581    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.581    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.581    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.581  OBJECT: ReplicatedStorage.Effects.Ults.Asta | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3242  -  Edit
+  02:31:38.581    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Asta");  -  Edit
+  02:31:38.581    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.581    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.581    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.581    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.581    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.581  OBJECT: ReplicatedStorage.Effects.Ults.Garou | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3284  -  Edit
+  02:31:38.581    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Garou");  -  Edit
+  02:31:38.581    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.581    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.581    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.581    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.581    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.581  OBJECT: ReplicatedStorage.Effects.Ults.Goto | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 12665  -  Edit
+  02:31:38.581    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Goto");  -  Edit
+  02:31:38.581    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.581    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.581    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.581    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.582    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.582  OBJECT: ReplicatedStorage.Effects.Ults.Hwan | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3083  -  Edit
+  02:31:38.582    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Hwan");  -  Edit
+  02:31:38.582    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.582    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.582    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.582    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.582    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.582  OBJECT: ReplicatedStorage.Effects.Ults.Aizen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3139  -  Edit
+  02:31:38.582    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Aizen");  -  Edit
+  02:31:38.582    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.582    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.582    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.582    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.582    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.582  OBJECT: ReplicatedStorage.Effects.Ults.Makima | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1390  -  Edit
+  02:31:38.582    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Makima");  -  Edit
+  02:31:38.582    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.582    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.582    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.582    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.582    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.582  OBJECT: ReplicatedStorage.Effects.Ults.Serpo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2357  -  Edit
+  02:31:38.582    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Serpo");  -  Edit
+  02:31:38.582    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.582    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.582    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.582    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.582    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.582  OBJECT: ReplicatedStorage.Effects.Ults.Alice | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4389  -  Edit
+  02:31:38.582    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Alice");  -  Edit
+  02:31:38.582    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.582    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.582    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.582    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.583    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.583  OBJECT: ReplicatedStorage.Effects.Ults.Hisoka | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3035  -  Edit
+  02:31:38.583    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Hisoka");  -  Edit
+  02:31:38.583    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.583    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.583    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.583    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.583    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.583  OBJECT: ReplicatedStorage.Effects.Ults.Gon | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2224  -  Edit
+  02:31:38.583    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Gon");  -  Edit
+  02:31:38.583    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.583    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.583    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.583    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.583    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.583  OBJECT: ReplicatedStorage.Effects.Ults.Killua | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2426  -  Edit
+  02:31:38.583    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Killua");  -  Edit
+  02:31:38.583    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.583    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.583    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.583    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.583    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.583  OBJECT: ReplicatedStorage.Effects.Ults.Meruem | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2970  -  Edit
+  02:31:38.583    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Meruem");  -  Edit
+  02:31:38.583    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.583    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.583    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.583    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.583    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.583  OBJECT: ReplicatedStorage.Effects.Ults.Shuna | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1540  -  Edit
+  02:31:38.583    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Shuna");  -  Edit
+  02:31:38.583    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.583    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.583    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.583    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.583    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.584  OBJECT: ReplicatedStorage.Effects.Ults.Shion | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3318  -  Edit
+  02:31:38.584    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Shion");  -  Edit
+  02:31:38.584    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.584    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.584    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.584    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.584    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.584  OBJECT: ReplicatedStorage.Effects.Ults.Benimaru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3364  -  Edit
+  02:31:38.584    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Benimaru");  -  Edit
+  02:31:38.584    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.584    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.584    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.584    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.584    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.584  OBJECT: ReplicatedStorage.Effects.Ults.Diablo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1947  -  Edit
+  02:31:38.584    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Diablo");  -  Edit
+  02:31:38.584    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.584    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.584    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.584    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.584    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.584  OBJECT: ReplicatedStorage.Effects.Ults.Rimuru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4585  -  Edit
+  02:31:38.584    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Rimuru");  -  Edit
+  02:31:38.584    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.584    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.584    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.584    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.584    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.584  OBJECT: ReplicatedStorage.Effects.Ults.SummerJinWoo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7284  -  Edit
+  02:31:38.584    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("SummerJinWoo");  -  Edit
+  02:31:38.584    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.584    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.584    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.584    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.584    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.585  OBJECT: ReplicatedStorage.Effects.Ults.SummerChae | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2546  -  Edit
+  02:31:38.585    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("SummerChae");  -  Edit
+  02:31:38.585    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.585    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.585    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.585    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.585    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.585  OBJECT: ReplicatedStorage.Effects.Ults.SummerBeru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14740  -  Edit
+  02:31:38.585    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("SummerBeru");  -  Edit
+  02:31:38.585    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.585    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.585    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.585    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.585    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.585  OBJECT: ReplicatedStorage.Effects.Ults.SummerIgris | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2612  -  Edit
+  02:31:38.585    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("SummerIgris");  -  Edit
+  02:31:38.585    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.585    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.585    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.585    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.585    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.585  OBJECT: ReplicatedStorage.Effects.Ults.SummerTusk | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7735  -  Edit
+  02:31:38.585    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("SummerTusk");  -  Edit
+  02:31:38.585    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.585    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.585    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.585    L17: local Bezier = require(Effects.Bezier);  -  Edit
+  02:31:38.585    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.585    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.586  OBJECT: ReplicatedStorage.Effects.Ults.SummerIron | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3339  -  Edit
+  02:31:38.586    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("SummerIron");  -  Edit
+  02:31:38.586    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.586    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.586    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.586    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.586    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.586  OBJECT: ReplicatedStorage.Effects.Ults.Yuta | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4463  -  Edit
+  02:31:38.586    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yuta");  -  Edit
+  02:31:38.586    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.586    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.586    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.586    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.586    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.586  OBJECT: ReplicatedStorage.Effects.Ults.MeiMei | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2023  -  Edit
+  02:31:38.586    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("MeiMei");  -  Edit
+  02:31:38.586    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.586    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.586    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.586    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.586    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.586  OBJECT: ReplicatedStorage.Effects.Ults.Jugo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2847  -  Edit
+  02:31:38.586    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Jugo");  -  Edit
+  02:31:38.586    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.586    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.586    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.586    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.586    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.586  OBJECT: ReplicatedStorage.Effects.Ults.Megumi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2293  -  Edit
+  02:31:38.586    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Megumi");  -  Edit
+  02:31:38.586    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.586    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.586    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.586    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.586    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.587  OBJECT: ReplicatedStorage.Effects.Ults.Nanami | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2176  -  Edit
+  02:31:38.587    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Nanami");  -  Edit
+  02:31:38.587    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.587    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.587    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.587    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.587    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.587  OBJECT: ReplicatedStorage.Effects.Ults.Giyu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1423  -  Edit
+  02:31:38.587    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Giyu");  -  Edit
+  02:31:38.587    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.587    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.587    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.587    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.587    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.587  OBJECT: ReplicatedStorage.Effects.Ults.Zenitsu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8385  -  Edit
+  02:31:38.587    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Zenitsu");  -  Edit
+  02:31:38.587    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.587    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.587    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.587    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.587    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.587  OBJECT: ReplicatedStorage.Effects.Ults.Rengoku | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2235  -  Edit
+  02:31:38.587    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Rengoku");  -  Edit
+  02:31:38.587    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.587    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.587    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.587    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.587    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.587  OBJECT: ReplicatedStorage.Effects.Ults.Inosuke | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2058  -  Edit
+  02:31:38.587    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Inosuke");  -  Edit
+  02:31:38.587    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.588    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.588    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.588    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.588    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.588  OBJECT: ReplicatedStorage.Effects.Ults.Tanjiro | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3568  -  Edit
+  02:31:38.588    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Tanjiro");  -  Edit
+  02:31:38.588    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.588    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.588    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.588    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.588    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.588  OBJECT: ReplicatedStorage.Effects.Ults.Kafka | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4424  -  Edit
+  02:31:38.588    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kafka");  -  Edit
+  02:31:38.588    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.588    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.588    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.588    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.588    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.588  OBJECT: ReplicatedStorage.Effects.Ults.Soshiro | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2434  -  Edit
+  02:31:38.588    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Soshiro");  -  Edit
+  02:31:38.588    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.588    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.588    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.588    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.588    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.588  OBJECT: ReplicatedStorage.Effects.Ults.Kikoru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1859  -  Edit
+  02:31:38.588    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kikoru");  -  Edit
+  02:31:38.588    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.588    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.588    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.588    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.588    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.588  OBJECT: ReplicatedStorage.Effects.Ults.Reno | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7048  -  Edit
+  02:31:38.589    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Reno");  -  Edit
+  02:31:38.589    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.589    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.589    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.589    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.589    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.589  OBJECT: ReplicatedStorage.Effects.Ults.Ashiro | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3940  -  Edit
+  02:31:38.589    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ashiro");  -  Edit
+  02:31:38.589    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.589    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.589    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.589    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.589    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.589  OBJECT: ReplicatedStorage.Effects.Ults.HomemLobo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2105  -  Edit
+  02:31:38.589    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("WereWolf");  -  Edit
+  02:31:38.589    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.589    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.589    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.589    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.589    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.589  OBJECT: ReplicatedStorage.Effects.Ults.Keran | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2857  -  Edit
+  02:31:38.589    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Keran");  -  Edit
+  02:31:38.589    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.589    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.589    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.589    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.589    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.589  OBJECT: ReplicatedStorage.Effects.Ults.WareWolf | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1998  -  Edit
+  02:31:38.589    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HomemLobo");  -  Edit
+  02:31:38.589    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.589    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.589    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.589    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.589    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.590  OBJECT: ReplicatedStorage.Effects.Ults.Boros | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3174  -  Edit
+  02:31:38.590    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Boros");  -  Edit
+  02:31:38.590    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.590    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.590    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.590    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.590    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.590  OBJECT: ReplicatedStorage.Effects.Ults.Eren | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7248  -  Edit
+  02:31:38.590    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Eren");  -  Edit
+  02:31:38.590    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.590    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.590    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.590    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.590    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.590  OBJECT: ReplicatedStorage.Effects.Ults.Erwin | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2191  -  Edit
+  02:31:38.590    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Erwin");  -  Edit
+  02:31:38.590    L14: require(Effects.UtilityEffects);  -  Edit
+  02:31:38.590    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.590    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.590    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.590    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.590  OBJECT: ReplicatedStorage.Effects.Ults.Armin | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3335  -  Edit
+  02:31:38.590    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Armin");  -  Edit
+  02:31:38.590    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.590    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.590    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.590    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.590    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.590  OBJECT: ReplicatedStorage.Effects.Ults.Levi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1614  -  Edit
+  02:31:38.590    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Levi");  -  Edit
+  02:31:38.590    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.591    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.591    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.591    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.591    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.591  OBJECT: ReplicatedStorage.Effects.Ults.Mikasa | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3561  -  Edit
+  02:31:38.591    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Mikasa");  -  Edit
+  02:31:38.591    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.591    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.591    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.591    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.591    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.591  OBJECT: ReplicatedStorage.Effects.Ults.ATitan | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7248  -  Edit
+  02:31:38.591    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Eren");  -  Edit
+  02:31:38.591    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.591    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.591    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.591    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.591    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.591  OBJECT: ReplicatedStorage.Effects.Ults.ACollosal | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3335  -  Edit
+  02:31:38.591    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Armin");  -  Edit
+  02:31:38.591    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.591    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.591    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.591    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.591    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.591  OBJECT: ReplicatedStorage.Effects.Ults.ABeast | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5978  -  Edit
+  02:31:38.591    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("ABeast");  -  Edit
+  02:31:38.591    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.591    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.592    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.592    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.592    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.592  OBJECT: ReplicatedStorage.Effects.Ults.Stark | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3504  -  Edit
+  02:31:38.592    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Stark");  -  Edit
+  02:31:38.592    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.592    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.592    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.592    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.592    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.592  OBJECT: ReplicatedStorage.Effects.Ults.Fern | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5045  -  Edit
+  02:31:38.592    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Fern");  -  Edit
+  02:31:38.592    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.592    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.592    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.592    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.592    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.592  OBJECT: ReplicatedStorage.Effects.Ults.Ubel | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3101  -  Edit
+  02:31:38.592    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ubel");  -  Edit
+  02:31:38.592    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.592    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.592    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.592    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.592    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.592  OBJECT: ReplicatedStorage.Effects.Ults.Himmel | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3423  -  Edit
+  02:31:38.592    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Himmel");  -  Edit
+  02:31:38.592    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.592    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.592    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.592    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.592    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.593  OBJECT: ReplicatedStorage.Effects.Ults.Frieren | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5336  -  Edit
+  02:31:38.593    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Frieren");  -  Edit
+  02:31:38.593    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.593    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.593    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.593    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.593    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.593  OBJECT: ReplicatedStorage.Effects.Ults.StoneFern | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5045  -  Edit
+  02:31:38.593    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Fern");  -  Edit
+  02:31:38.593    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.593    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.593    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.593    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.593    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.593  OBJECT: ReplicatedStorage.Effects.Ults.StoneFrieren | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5336  -  Edit
+  02:31:38.593    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Frieren");  -  Edit
+  02:31:38.593    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.593    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.593    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.593    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.593    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.593  OBJECT: ReplicatedStorage.Effects.Ults.StoneStark | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3504  -  Edit
+  02:31:38.593    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Stark");  -  Edit
+  02:31:38.593    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.593    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.593    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.593    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.593    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.594  OBJECT: ReplicatedStorage.Effects.Ults.Raphtalia | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4764  -  Edit
+  02:31:38.594    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Raphtalia");  -  Edit
+  02:31:38.594    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.594    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.594    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.594    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.594    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.594  OBJECT: ReplicatedStorage.Effects.Ults.Motoyasu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4176  -  Edit
+  02:31:38.594    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Motoyasu");  -  Edit
+  02:31:38.594    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.594    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.594    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.594    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.594    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.594  OBJECT: ReplicatedStorage.Effects.Ults.Naofumi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3048  -  Edit
+  02:31:38.594    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Naofumi");  -  Edit
+  02:31:38.594    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.594    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.594    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.594    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.594    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.594  OBJECT: ReplicatedStorage.Effects.Ults.Melty | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3524  -  Edit
+  02:31:38.594    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Melty");  -  Edit
+  02:31:38.594    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.594    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.594    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.594    L17: local Bezier = require(Effects.Bezier);  -  Edit
+  02:31:38.594    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.594    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.594  OBJECT: ReplicatedStorage.Effects.Ults.Filo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1994  -  Edit
+  02:31:38.594    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Filo");  -  Edit
+  02:31:38.594    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.594    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.594    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.594    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.594    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.594  OBJECT: ReplicatedStorage.Effects.Ults.Akaza | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2244  -  Edit
+  02:31:38.595    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Akaza");  -  Edit
+  02:31:38.595    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.595    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.595    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.595    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.595    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.595  OBJECT: ReplicatedStorage.Effects.Ults.Kokushibo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1502  -  Edit
+  02:31:38.595    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kokushibo");  -  Edit
+  02:31:38.595    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.595    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.595    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.595    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.595    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.595  OBJECT: ReplicatedStorage.Effects.Ults.Doma | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4149  -  Edit
+  02:31:38.595    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Doma");  -  Edit
+  02:31:38.595    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.595    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.595    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.595    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.595    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.595  OBJECT: ReplicatedStorage.Effects.Ults.Yoriichi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2284  -  Edit
+  02:31:38.595    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yoriichi");  -  Edit
+  02:31:38.595    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.595    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.595    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.595    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.595    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.595  OBJECT: ReplicatedStorage.Effects.Ults.Shinobu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2350  -  Edit
+  02:31:38.595    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Shinobu");  -  Edit
+  02:31:38.595    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.595    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.595    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.595    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.595    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.595  OBJECT: ReplicatedStorage.Effects.Ults.Uzui | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2004  -  Edit
+  02:31:38.595    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Uzui");  -  Edit
+  02:31:38.595    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.596    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.596    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.596    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.596    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.596  OBJECT: ReplicatedStorage.Effects.Ults.RatGod | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1712  -  Edit
+  02:31:38.596    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("RatGod");  -  Edit
+  02:31:38.596    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.596    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.596    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.596    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.596    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.596  OBJECT: ReplicatedStorage.Effects.Ults.Touka | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4271  -  Edit
+  02:31:38.596    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Touka");  -  Edit
+  02:31:38.596    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.596    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.596    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.596    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.596    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.596  OBJECT: ReplicatedStorage.Effects.Ults.RenjiT | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2824  -  Edit
+  02:31:38.596    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("RenjiT");  -  Edit
+  02:31:38.596    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.596    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.596    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.596    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.596    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.596  OBJECT: ReplicatedStorage.Effects.Ults.Arima | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4771  -  Edit
+  02:31:38.596    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Arima");  -  Edit
+  02:31:38.596    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.596    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.596    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.596    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.596    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.596  OBJECT: ReplicatedStorage.Effects.Ults.Joozu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3423  -  Edit
+  02:31:38.596    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Joozu");  -  Edit
+  02:31:38.596    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.597    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.597    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.597    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.597    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.597  OBJECT: ReplicatedStorage.Effects.Ults.Kaneki | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3627  -  Edit
+  02:31:38.597    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kaneki");  -  Edit
+  02:31:38.597    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.597    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.597    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.597    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.597    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.597  OBJECT: ReplicatedStorage.Effects.Ults.Beerus | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4804  -  Edit
+  02:31:38.597    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Beerus");  -  Edit
+  02:31:38.597    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.597    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.597    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.597    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.597    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.597  OBJECT: ReplicatedStorage.Effects.Ults.Rize | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3625  -  Edit
+  02:31:38.597    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Rize");  -  Edit
+  02:31:38.597    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.597    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.597    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.597    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.597    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.597  OBJECT: ReplicatedStorage.Effects.Ults.KanekiRe | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3629  -  Edit
+  02:31:38.597    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("KanekiRe");  -  Edit
+  02:31:38.597    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.597    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.597    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.597    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.597    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.597  OBJECT: ReplicatedStorage.Effects.Ults.Amon | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3421  -  Edit
+  02:31:38.598    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Amon");  -  Edit
+  02:31:38.598    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.598    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.598    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.598    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.598    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.598  OBJECT: ReplicatedStorage.Effects.Ults.Cid | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2700  -  Edit
+  02:31:38.598    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Cid");  -  Edit
+  02:31:38.598    L14: require(Effects.UtilityEffects);  -  Edit
+  02:31:38.598    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.598    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.598    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.598    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.598  OBJECT: ReplicatedStorage.Effects.Ults.Alpha | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4409  -  Edit
+  02:31:38.598    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Alpha");  -  Edit
+  02:31:38.598    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.598    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.598    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.598    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.598    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.598  OBJECT: ReplicatedStorage.Effects.Ults.Beta | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2575  -  Edit
+  02:31:38.598    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Beta");  -  Edit
+  02:31:38.598    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.598    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.598    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.598    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.598    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.598  OBJECT: ReplicatedStorage.Effects.Ults.Gamma | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1851  -  Edit
+  02:31:38.598    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Gamma");  -  Edit
+  02:31:38.598    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.598    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.598    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.598    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.598    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.598  OBJECT: ReplicatedStorage.Effects.Ults.Delta | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2187  -  Edit
+  02:31:38.598    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Delta");  -  Edit
+  02:31:38.598    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.598    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.599    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.599    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.599    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.599  OBJECT: ReplicatedStorage.Effects.Ults.Yhwach | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5504  -  Edit
+  02:31:38.599    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yhwach");  -  Edit
+  02:31:38.599    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.599    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.599    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.599    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.599    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.599  OBJECT: ReplicatedStorage.Effects.Ults.HLGunhee | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5555  -  Edit
+  02:31:38.599    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLGunhee");  -  Edit
+  02:31:38.599    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.599    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.599    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.599    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.599    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.599  OBJECT: ReplicatedStorage.Effects.Ults.HLBeru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3035  -  Edit
+  02:31:38.599    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLBeru");  -  Edit
+  02:31:38.599    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.599    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.599    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.599    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.599    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.599  OBJECT: ReplicatedStorage.Effects.Ults.HLGhost | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1611  -  Edit
+  02:31:38.599    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLGhost");  -  Edit
+  02:31:38.599    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.599    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.599    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.599    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.599    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.599  OBJECT: ReplicatedStorage.Effects.Ults.HLScare | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2023  -  Edit
+  02:31:38.599    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLPump");  -  Edit
+  02:31:38.600    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.600    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.600    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.600    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.600    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.600  OBJECT: ReplicatedStorage.Effects.Ults.HLPump | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3331  -  Edit
+  02:31:38.600    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLScare");  -  Edit
+  02:31:38.600    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.600    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.600    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.600    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.600    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.600  OBJECT: ReplicatedStorage.Effects.Ults.HLIgris | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3603  -  Edit
+  02:31:38.600    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLIgris");  -  Edit
+  02:31:38.600    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.600    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.600    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.600    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.600    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.600  OBJECT: ReplicatedStorage.Effects.Ults.HLAndre | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3496  -  Edit
+  02:31:38.600    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLAndre");  -  Edit
+  02:31:38.600    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.600    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.600    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.600    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.600    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.600  OBJECT: ReplicatedStorage.Effects.Ults.Liu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1549  -  Edit
+  02:31:38.600    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Liu");  -  Edit
+  02:31:38.600    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.600    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.600    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.600    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.600    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.600  OBJECT: ReplicatedStorage.Effects.Ults.Atsushi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2007  -  Edit
+  02:31:38.600    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Atsushi");  -  Edit
+  02:31:38.600    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.600    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.601    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.601    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.601    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.601  OBJECT: ReplicatedStorage.Effects.Ults.Kei | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3719  -  Edit
+  02:31:38.601    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kei");  -  Edit
+  02:31:38.601    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.601    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.601    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.601    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.601    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.601  OBJECT: ReplicatedStorage.Effects.Ults.Akari | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1482  -  Edit
+  02:31:38.601    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Akari");  -  Edit
+  02:31:38.601    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.601    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.601    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.601    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.601    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.601  OBJECT: ReplicatedStorage.Effects.Ults.Ippei | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1603  -  Edit
+  02:31:38.601    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ippei");  -  Edit
+  02:31:38.601    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.601    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.601    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.601    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.601    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.601  OBJECT: ReplicatedStorage.Effects.Ults.HLJinWoo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2455  -  Edit
+  02:31:38.601    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLJinWoo");  -  Edit
+  02:31:38.601    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.601    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.601    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.601    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.601    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.601  OBJECT: ReplicatedStorage.Effects.Ults.HLChae | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2301  -  Edit
+  02:31:38.602    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLChae");  -  Edit
+  02:31:38.602    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.602    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.602    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.602    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.602    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.602  OBJECT: ReplicatedStorage.Effects.Ults.Ichigo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2792  -  Edit
+  02:31:38.602    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ichigo");  -  Edit
+  02:31:38.602    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.602    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.602    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.602    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.602    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.602  OBJECT: ReplicatedStorage.Effects.Ults.HLMonarch | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7281  -  Edit
+  02:31:38.602    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLMonarch");  -  Edit
+  02:31:38.602    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.602    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.602    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.602    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.602    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.602  OBJECT: ReplicatedStorage.Effects.Ults.Escanor | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2878  -  Edit
+  02:31:38.602    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ace");  -  Edit
+  02:31:38.602    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.602    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.602    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.602    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.602    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.602  OBJECT: ReplicatedStorage.Effects.Ults.Meliodas | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4034  -  Edit
+  02:31:38.602    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Meliodas");  -  Edit
+  02:31:38.602    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.602    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.602    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.602    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.602    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.603  OBJECT: ReplicatedStorage.Effects.Ults.Ban | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2003  -  Edit
+  02:31:38.603    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ban");  -  Edit
+  02:31:38.603    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.603    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.603    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.603    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.603    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.603  OBJECT: ReplicatedStorage.Effects.Ults.Elizabeth | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1615  -  Edit
+  02:31:38.603    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Elizabeth");  -  Edit
+  02:31:38.603    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.603    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.603    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.603    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.603    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.603  OBJECT: ReplicatedStorage.Effects.Ults.King | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4962  -  Edit
+  02:31:38.603    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("King");  -  Edit
+  02:31:38.603    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.603    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.603    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.603    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.603    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.603  OBJECT: ReplicatedStorage.Effects.Ults.Yami | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2145  -  Edit
+  02:31:38.603    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Power");  -  Edit
+  02:31:38.603    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.603    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.603    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.603    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.603    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.603  OBJECT: ReplicatedStorage.Effects.Ults.Netero | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1549  -  Edit
+  02:31:38.603    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Liu");  -  Edit
+  02:31:38.603    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.603    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.603    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.603    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.603    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.603  OBJECT: ReplicatedStorage.Effects.Ults.Seiko | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1609  -  Edit
+  02:31:38.603    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Seiko");  -  Edit
+  02:31:38.604    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.604    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.604    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.604    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.604    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.604  OBJECT: ReplicatedStorage.Effects.Ults.Gowther | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3853  -  Edit
+  02:31:38.604    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Gowther");  -  Edit
+  02:31:38.604    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.604    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.604    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.604    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.604    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.604  OBJECT: ReplicatedStorage.Effects.Ults.Diane | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4723  -  Edit
+  02:31:38.604    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Diane");  -  Edit
+  02:31:38.604    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.604    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.604    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.604    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.604    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.604  OBJECT: ReplicatedStorage.Effects.Ults.Merlin | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3809  -  Edit
+  02:31:38.604    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Merlin");  -  Edit
+  02:31:38.604    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.604    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.604    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.604    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.604    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.604  OBJECT: ReplicatedStorage.Effects.Ults.Kirito | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2006  -  Edit
+  02:31:38.604    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kirito");  -  Edit
+  02:31:38.604    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.604    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.604    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.604    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.604    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.604  OBJECT: ReplicatedStorage.Effects.Ults.Asuna | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2541  -  Edit
+  02:31:38.605    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Asuna");  -  Edit
+  02:31:38.605    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.605    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.605    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.605    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.605    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.605  OBJECT: ReplicatedStorage.Effects.Ults.Leafa | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2348  -  Edit
+  02:31:38.605    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Leafa");  -  Edit
+  02:31:38.605    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.605    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.605    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.605    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.605    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.605  OBJECT: ReplicatedStorage.Effects.Ults.Klein | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3422  -  Edit
+  02:31:38.605    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Klein");  -  Edit
+  02:31:38.605    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.605    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.605    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.605    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.605    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.605  OBJECT: ReplicatedStorage.Effects.Ults.Sinon | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3939  -  Edit
+  02:31:38.605    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Sinon");  -  Edit
+  02:31:38.605    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.605    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.605    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.605    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.605    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.605  OBJECT: ReplicatedStorage.Effects.Ults.Lisbeth | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3331  -  Edit
+  02:31:38.605    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Lisbeth");  -  Edit
+  02:31:38.605    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.605    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.605    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.605    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.605    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.606  OBJECT: ReplicatedStorage.Effects.Ults.Lilica | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7048  -  Edit
+  02:31:38.606    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Reno");  -  Edit
+  02:31:38.606    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.606    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.606    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.606    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.606    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.606  OBJECT: ReplicatedStorage.Effects.Ults.Yui | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1835  -  Edit
+  02:31:38.606    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yui");  -  Edit
+  02:31:38.606    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.606    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.606    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.606    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.606    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.606  OBJECT: ReplicatedStorage.Effects.Ults.Yuuki | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3504  -  Edit
+  02:31:38.606    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yuuki");  -  Edit
+  02:31:38.606    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.606    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.606    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.606    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.606    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.606  OBJECT: ReplicatedStorage.Effects.Ults.Eugeo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3633  -  Edit
+  02:31:38.606    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Eugeo");  -  Edit
+  02:31:38.606    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.606    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.606    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.606    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.606    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.607  OBJECT: ReplicatedStorage.Effects.Ults.Drakaina | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 46922  -  Edit
+  02:31:38.607    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.607    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.607    L94:             return require(Effects.UltAssets).Get("JongIn");  -  Edit
+  02:31:38.607  OBJECT: ReplicatedStorage.Effects.Ults.Giant | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2878  -  Edit
+  02:31:38.607    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Giant");  -  Edit
+  02:31:38.607    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.607    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.607    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.607    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.607    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.608  OBJECT: ReplicatedStorage.Effects.Ults.Legia | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2226  -  Edit
+  02:31:38.608    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Legia");  -  Edit
+  02:31:38.608    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.608    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.608    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.608    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.608    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.608  OBJECT: ReplicatedStorage.Effects.Ults.ArmorGiant | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2046  -  Edit
+  02:31:38.608    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("ArmorGiant");  -  Edit
+  02:31:38.608    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.608    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.608    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.608    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.608    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.608  OBJECT: ReplicatedStorage.Effects.Ults.Querah | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3988  -  Edit
+  02:31:38.608    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("AntQueen");  -  Edit
+  02:31:38.608    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.608    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.608    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.608    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.608    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.608  OBJECT: ReplicatedStorage.Effects.Ults.Emilia | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4155  -  Edit
+  02:31:38.608    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Emilia");  -  Edit
+  02:31:38.608    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.608    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.608    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.608    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.608    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.608  OBJECT: ReplicatedStorage.Effects.Ults.Felt | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2970  -  Edit
+  02:31:38.608    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Meruem");  -  Edit
+  02:31:38.608    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.609    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.609    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.609    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.609    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.609  OBJECT: ReplicatedStorage.Effects.Ults.Ram | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3241  -  Edit
+  02:31:38.609    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ram");  -  Edit
+  02:31:38.609    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.609    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.609    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.609    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.609    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.609  OBJECT: ReplicatedStorage.Effects.Ults.Rem | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5072  -  Edit
+  02:31:38.609    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Rem");  -  Edit
+  02:31:38.609    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.609    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.609    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.609    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.609    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.609  OBJECT: ReplicatedStorage.Effects.Ults.Garfield | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3629  -  Edit
+  02:31:38.609    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Garfield");  -  Edit
+  02:31:38.609    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.609    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.609    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.609    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.609    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.609  OBJECT: ReplicatedStorage.Effects.Ults.Subaru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1947  -  Edit
+  02:31:38.609    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Subaru");  -  Edit
+  02:31:38.609    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.609    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.609    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.609    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.609    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.609  OBJECT: ReplicatedStorage.Effects.Ults.Otto | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2258  -  Edit
+  02:31:38.610    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Otto");  -  Edit
+  02:31:38.610    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.610    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.610    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.610    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.610    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.610  OBJECT: ReplicatedStorage.Effects.Ults.Beatriz | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3856  -  Edit
+  02:31:38.610    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Gowther");  -  Edit
+  02:31:38.610    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.610    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.610    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.610    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.610    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.610  OBJECT: ReplicatedStorage.Effects.Ults.Reinhard | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3507  -  Edit
+  02:31:38.610    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Reinhard");  -  Edit
+  02:31:38.610    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.610    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.610    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.610    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.610    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.610  OBJECT: ReplicatedStorage.Effects.Ults.Echidna | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3856  -  Edit
+  02:31:38.610    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Echidna");  -  Edit
+  02:31:38.610    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.610    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.610    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.610    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.610    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.610  OBJECT: ReplicatedStorage.Effects.Ults.Roswall | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1365  -  Edit
+  02:31:38.610    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Roswall");  -  Edit
+  02:31:38.610    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.610    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.610    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.610    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.610    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.611  OBJECT: ReplicatedStorage.Effects.Ults.XSnow | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4155  -  Edit
+  02:31:38.611    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Emilia");  -  Edit
+  02:31:38.611    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.611    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.611    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.611    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.611    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.611  OBJECT: ReplicatedStorage.Effects.Ults.XElf | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1377  -  Edit
+  02:31:38.611    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Elf1");  -  Edit
+  02:31:38.611    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.611    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.611    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.611    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.611    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.611  OBJECT: ReplicatedStorage.Effects.Ults.XGinger | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1998  -  Edit
+  02:31:38.611    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HomemLobo");  -  Edit
+  02:31:38.611    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.611    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.611    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.611    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.611    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.611  OBJECT: ReplicatedStorage.Effects.Ults.Yuti | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1423  -  Edit
+  02:31:38.611    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yuti");  -  Edit
+  02:31:38.611    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.611    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.611    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.611    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.611    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.611  OBJECT: ReplicatedStorage.Effects.Ults.Aura | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7730  -  Edit
+  02:31:38.611    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Aura");  -  Edit
+  02:31:38.611    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.611    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.611    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.611    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.611    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.612  OBJECT: ReplicatedStorage.Effects.Ults.Mere | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7603  -  Edit
+  02:31:38.612    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Mere");  -  Edit
+  02:31:38.612    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.612    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.612    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.612    L17: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.612    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.612    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.612  OBJECT: ReplicatedStorage.Effects.Ults.Sebas | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3455  -  Edit
+  02:31:38.612    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Saitama");  -  Edit
+  02:31:38.612    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.612    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.612    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.612    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.612    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.612  OBJECT: ReplicatedStorage.Effects.Ults.Demiurge | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2851  -  Edit
+  02:31:38.612    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Demiurge");  -  Edit
+  02:31:38.612    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.612    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.612    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.612    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.612    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.612  OBJECT: ReplicatedStorage.Effects.Ults.XEsil | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2259  -  Edit
+  02:31:38.612    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XEsil");  -  Edit
+  02:31:38.612    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.612    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.612    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.612    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.612    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.613  OBJECT: ReplicatedStorage.Effects.Ults.XChoi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5418  -  Edit
+  02:31:38.613    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XChoi");  -  Edit
+  02:31:38.613    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.613    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.613    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.613    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.613    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.613  OBJECT: ReplicatedStorage.Effects.Ults.XTank | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3334  -  Edit
+  02:31:38.613    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XTank");  -  Edit
+  02:31:38.613    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.613    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.613    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.613    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.613    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.613  OBJECT: ReplicatedStorage.Effects.Ults.Esil_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2258  -  Edit
+  02:31:38.613    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Esil");  -  Edit
+  02:31:38.613    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.613    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.613    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.613    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.613    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.613  OBJECT: ReplicatedStorage.Effects.Ults.Vulcan_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2042  -  Edit
+  02:31:38.613    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Vulcan");  -  Edit
+  02:31:38.613    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.613    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.613    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.613    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.613    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.613  OBJECT: ReplicatedStorage.Effects.Ults.Metus_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2520  -  Edit
+  02:31:38.613    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Metus");  -  Edit
+  02:31:38.613    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.613    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.613    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.613    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.613    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.613  OBJECT: ReplicatedStorage.Effects.Ults.Baran_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2886  -  Edit
+  02:31:38.614    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Baram");  -  Edit
+  02:31:38.614    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.614    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.614    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.614    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.614    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.614  OBJECT: ReplicatedStorage.Effects.Ults.Boros_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3174  -  Edit
+  02:31:38.614    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Boros");  -  Edit
+  02:31:38.614    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.614    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.614    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.614    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.614    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.614  OBJECT: ReplicatedStorage.Effects.Ults.Madara_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7845  -  Edit
+  02:31:38.614    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Madara");  -  Edit
+  02:31:38.614    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.614    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.614    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.614    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.614    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.614  OBJECT: ReplicatedStorage.Effects.Ults.Beerus_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4804  -  Edit
+  02:31:38.614    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Beerus");  -  Edit
+  02:31:38.614    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.614    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.614    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.614    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.614    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.614  OBJECT: ReplicatedStorage.Effects.Ults.Yhwach_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5504  -  Edit
+  02:31:38.614    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yhwach");  -  Edit
+  02:31:38.614    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.614    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.614    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.615    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.615    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.615  OBJECT: ReplicatedStorage.Effects.Ults.Luffy_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6028  -  Edit
+  02:31:38.615    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Luffy");  -  Edit
+  02:31:38.615    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.615    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.615    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.615    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.615    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.615  OBJECT: ReplicatedStorage.Effects.Ults.Ichigo_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2792  -  Edit
+  02:31:38.615    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ichigo");  -  Edit
+  02:31:38.615    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.615    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.615    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.615    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.615    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.615  OBJECT: ReplicatedStorage.Effects.Ults.Jotaro_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6009  -  Edit
+  02:31:38.615    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Jotaro");  -  Edit
+  02:31:38.615    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.615    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.615    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.615    L17: local Bezier = require(Effects.Bezier);  -  Edit
+  02:31:38.615    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.615    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.615  OBJECT: ReplicatedStorage.Effects.Ults.Goku_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2605  -  Edit
+  02:31:38.615    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kame");  -  Edit
+  02:31:38.615    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.615    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.615    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.615    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.615    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.615  OBJECT: ReplicatedStorage.Effects.Ults.Seiko_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1609  -  Edit
+  02:31:38.616    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Seiko");  -  Edit
+  02:31:38.616    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.616    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.616    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.616    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.616    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.616  OBJECT: ReplicatedStorage.Effects.Ults.Makima_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1390  -  Edit
+  02:31:38.616    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Makima");  -  Edit
+  02:31:38.616    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.616    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.616    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.616    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.616    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.616  OBJECT: ReplicatedStorage.Effects.Ults.Yami_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2145  -  Edit
+  02:31:38.616    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Power");  -  Edit
+  02:31:38.616    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.616    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.616    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.616    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.616    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.616  OBJECT: ReplicatedStorage.Effects.Ults.Netero_Frozen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1549  -  Edit
+  02:31:38.616    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Liu");  -  Edit
+  02:31:38.616    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.616    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.616    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.616    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.616    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.616  OBJECT: ReplicatedStorage.Effects.Ults.SilladAwk | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4345  -  Edit
+  02:31:38.616    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Sillad");  -  Edit
+  02:31:38.616    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.616    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.616    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.616    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.616    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.616  OBJECT: ReplicatedStorage.Effects.Ults.KeranAwk | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2857  -  Edit
+  02:31:38.616    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Keran");  -  Edit
+  02:31:38.616    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.616    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.616    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.616    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.617    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.617  OBJECT: ReplicatedStorage.Effects.Ults.LegiaAwk | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2226  -  Edit
+  02:31:38.617    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Legia");  -  Edit
+  02:31:38.617    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.617    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.617    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.617    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.617    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.617  OBJECT: ReplicatedStorage.Effects.Ults.BaranAwk | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2886  -  Edit
+  02:31:38.617    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Baram");  -  Edit
+  02:31:38.617    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.617    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.617    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.617    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.617    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.617  OBJECT: ReplicatedStorage.Effects.Ults.XIron2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3335  -  Edit
+  02:31:38.617    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XIron2");  -  Edit
+  02:31:38.617    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.617    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.617    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.617    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.617    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.617  OBJECT: ReplicatedStorage.Effects.Ults.XChae | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2541  -  Edit
+  02:31:38.617    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XChae");  -  Edit
+  02:31:38.617    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.617    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.617    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.617    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.617    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.617  OBJECT: ReplicatedStorage.Effects.Ults.XJinWoo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7279  -  Edit
+  02:31:38.618    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XJinWoo");  -  Edit
+  02:31:38.618    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.618    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.618    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.618    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.618    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.618  OBJECT: ReplicatedStorage.Effects.Ults.Mirajane | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4052  -  Edit
+  02:31:38.618    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Mirajane");  -  Edit
+  02:31:38.618    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.618    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.618    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.618    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.618    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.618  OBJECT: ReplicatedStorage.Effects.Ults.Wendy | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1995  -  Edit
+  02:31:38.618    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Wendy");  -  Edit
+  02:31:38.618    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.618    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.618    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.618    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.618    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.618  OBJECT: ReplicatedStorage.Effects.Ults.Lucy | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5333  -  Edit
+  02:31:38.618    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Lucy");  -  Edit
+  02:31:38.618    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.618    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.618    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.618    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.618    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.618  OBJECT: ReplicatedStorage.Effects.Ults.Laxus | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2292  -  Edit
+  02:31:38.618    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Laxus");  -  Edit
+  02:31:38.618    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.618    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.618    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.618    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.618    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.618  OBJECT: ReplicatedStorage.Effects.Ults.Gajael | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2225  -  Edit
+  02:31:38.619    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Mantis");  -  Edit
+  02:31:38.619    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.619    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.619    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.619    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.619    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.619  OBJECT: ReplicatedStorage.Effects.Ults.XBeru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14735  -  Edit
+  02:31:38.619    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XBeru");  -  Edit
+  02:31:38.619    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.619    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.619    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.619    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.619    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.619  OBJECT: ReplicatedStorage.Effects.Ults.XIgris | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2607  -  Edit
+  02:31:38.619    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XIgris");  -  Edit
+  02:31:38.619    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.619    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.619    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.619    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.619    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.619  OBJECT: ReplicatedStorage.Effects.Ults.XKar | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7729  -  Edit
+  02:31:38.619    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XKar");  -  Edit
+  02:31:38.619    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.619    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.619    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.619    L17: local Bezier = require(Effects.Bezier);  -  Edit
+  02:31:38.619    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.619    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.620  OBJECT: ReplicatedStorage.Effects.Ults.XJinWoo2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3087  -  Edit
+  02:31:38.620    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XJinWoo2");  -  Edit
+  02:31:38.620    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.620    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.620    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.620    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.620    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.620  OBJECT: ReplicatedStorage.Effects.Ults.Natsu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2520  -  Edit
+  02:31:38.620    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Natsu");  -  Edit
+  02:31:38.620    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.620    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.620    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.620    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.620    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.620  OBJECT: ReplicatedStorage.Effects.Ults.Gray | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2187  -  Edit
+  02:31:38.620    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Gray");  -  Edit
+  02:31:38.620    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.620    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.620    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.620    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.620    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.620  OBJECT: ReplicatedStorage.Effects.Ults.Erza | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2258  -  Edit
+  02:31:38.620    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Erza");  -  Edit
+  02:31:38.620    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.620    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.620    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.620    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.620    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.620  OBJECT: ReplicatedStorage.Effects.Ults.XJinWoo3 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3087  -  Edit
+  02:31:38.620    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("XJinWoo3");  -  Edit
+  02:31:38.620    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.620    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.620    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.620    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.620    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.620  OBJECT: ReplicatedStorage.Effects.Ults.Isyaviel | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2232  -  Edit
+  02:31:38.620    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Isyaviel");  -  Edit
+  02:31:38.621    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.621    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.621    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.621    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.621    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.621  OBJECT: ReplicatedStorage.Effects.Ults.Iskandar | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3425  -  Edit
+  02:31:38.621    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Iskandar");  -  Edit
+  02:31:38.621    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.621    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.621    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.621    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.621    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.621  OBJECT: ReplicatedStorage.Effects.Ults.Sakura2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1484  -  Edit
+  02:31:38.621    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Sakura2");  -  Edit
+  02:31:38.621    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.621    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.621    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.621    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.621    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.621  OBJECT: ReplicatedStorage.Effects.Ults.Rin | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4769  -  Edit
+  02:31:38.621    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Rin");  -  Edit
+  02:31:38.621    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.621    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.621    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.621    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.621    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.621  OBJECT: ReplicatedStorage.Effects.Ults.Shiro | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2101  -  Edit
+  02:31:38.621    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Shiro");  -  Edit
+  02:31:38.621    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.621    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.621    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.621    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.621    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.621  OBJECT: ReplicatedStorage.Effects.Ults.Saber | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4389  -  Edit
+  02:31:38.622    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Alice");  -  Edit
+  02:31:38.622    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.622    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.622    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.622    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.622    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.622  OBJECT: ReplicatedStorage.Effects.Ults.Gilga | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5228  -  Edit
+  02:31:38.622    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Gilgamesh");  -  Edit
+  02:31:38.622    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.622    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.622    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.622    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.622    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.622  OBJECT: ReplicatedStorage.Effects.Ults.Emiya | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7736  -  Edit
+  02:31:38.622    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Emiya");  -  Edit
+  02:31:38.622    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.622    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.622    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.622    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.622    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.622  OBJECT: ReplicatedStorage.Effects.Ults.Arthur | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2102  -  Edit
+  02:31:38.622    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Arthur");  -  Edit
+  02:31:38.622    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.622    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.622    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.622    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.622    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.622  OBJECT: ReplicatedStorage.Effects.Ults.Tamaki | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2006  -  Edit
+  02:31:38.622    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Tamaki");  -  Edit
+  02:31:38.622    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.622    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.622    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.622    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.622    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.623  OBJECT: ReplicatedStorage.Effects.Ults.Shinra | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2433  -  Edit
+  02:31:38.623    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Shinra");  -  Edit
+  02:31:38.623    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.623    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.623    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.623    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.623    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.623  OBJECT: ReplicatedStorage.Effects.Ults.Iris | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3360  -  Edit
+  02:31:38.623    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Iris");  -  Edit
+  02:31:38.623    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.623    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.623    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.623    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.623    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.623  OBJECT: ReplicatedStorage.Effects.Ults.Maki | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1945  -  Edit
+  02:31:38.623    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Maki");  -  Edit
+  02:31:38.623    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.623    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.623    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.623    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.623    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.623  OBJECT: ReplicatedStorage.Effects.Ults.GGBeru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14734  -  Edit
+  02:31:38.623    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Beru");  -  Edit
+  02:31:38.623    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.623    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.623    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.623    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.623    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.624  OBJECT: ReplicatedStorage.Effects.Ults.HLJack | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 16536  -  Edit
+  02:31:38.624    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.624    L8: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.624    L9: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.624    L27:         u6 = require(Effects.UltAssets).Get("HLScare");  -  Edit
+  02:31:38.625  OBJECT: ReplicatedStorage.Effects.Ults.HLVampire | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 77847  -  Edit
+  02:31:38.626    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.626    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.626    L830:         local v20 = require(Effects.UltAssets).Get("Diavolo");  -  Edit
+  02:31:38.626    L840:         local v21 = require(Effects.UltAssets).Get("Power");  -  Edit
+  02:31:38.626    L1897:     local UltKit2 = require(Effects2.UltKit);  -  Edit
+  02:31:38.626  OBJECT: ReplicatedStorage.Effects.Ults.HLSkeleton | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 37628  -  Edit
+  02:31:38.626    L5: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.626    L6: local RocksModule = require(ReplicatedStorage.Effects.RocksModule);  -  Edit
+  02:31:38.626  OBJECT: ReplicatedStorage.Effects.Ults.Antares | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6122  -  Edit
+  02:31:38.626    L10: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ulquiorra");  -  Edit
+  02:31:38.626    L11: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.627    L12: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.627    L13: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.627    L14: local LightningBolt = require(__OthersModules.LightningBolt);  -  Edit
+  02:31:38.627  OBJECT: ReplicatedStorage.Effects.Ults.HLMummy | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 49748  -  Edit
+  02:31:38.627    L4: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.627    L5: local RocksModule = require(ReplicatedStorage.Effects.RocksModule);  -  Edit
+  02:31:38.628  OBJECT: ReplicatedStorage.Effects.Ults.HLPhantom | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 61650  -  Edit
+  02:31:38.628    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.628    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.628    L715:         local v12 = require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.628    L725:         local v13 = require(Effects.UltAssets).Get("Tank");  -  Edit
+  02:31:38.628    L735:         local v14 = require(Effects.UltAssets).Get("HLMonarch");  -  Edit
+  02:31:38.629  OBJECT: ReplicatedStorage.Effects.Ults.JackOTank | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 13718  -  Edit
+  02:31:38.629    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.629    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.629  OBJECT: ReplicatedStorage.Effects.Ults.HwangDongsuk | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 82  -  Edit
+  02:31:38.629    L3: return require(script.Parent.Dongsoo);  -  Edit
+  02:31:38.629  OBJECT: ReplicatedStorage.Effects.Ults.MaDongWook | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 82  -  Edit
+  02:31:38.629    L3: return require(script.Parent.Dongsoo);  -  Edit
+  02:31:38.629  OBJECT: ReplicatedStorage.Effects.Ults.Goblin | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 81  -  Edit
+  02:31:38.629    L3: return require(script.Parent.RedAnt);  -  Edit
+  02:31:38.629  OBJECT: ReplicatedStorage.Effects.Ults.Regent | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 17047  -  Edit
+  02:31:38.629    L5: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.629  OBJECT: ReplicatedStorage.Effects.Ults.MinByungGyu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.629    L3: return require(script.Parent.Chae);  -  Edit
+  02:31:38.629  OBJECT: ReplicatedStorage.Effects.Ults.IceElf3 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.629    L3: return require(script.Parent.Elf1);  -  Edit
+  02:31:38.629  OBJECT: ReplicatedStorage.Effects.Ults.Orc2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 84  -  Edit
+  02:31:38.629    L3: return require(script.Parent.Kargalgan);  -  Edit
+  02:31:38.630  OBJECT: ReplicatedStorage.Effects.Ults.Tamak | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 30340  -  Edit
+  02:31:38.630    L5: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.630  OBJECT: ReplicatedStorage.Effects.Ults.Orc3 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 84  -  Edit
+  02:31:38.630    L3: return require(script.Parent.Kargalgan);  -  Edit
+  02:31:38.630  OBJECT: ReplicatedStorage.Effects.Ults.ChoKyuhwan | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.630    L3: return require(script.Parent.Baek);  -  Edit
+  02:31:38.631  OBJECT: ReplicatedStorage.Effects.Ults.Ashborn | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 36229  -  Edit
+  02:31:38.631    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.631    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.631    L8: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.631    L29:         local v8 = require(Effects.UltAssets).Get("Diablo");  -  Edit
+  02:31:38.632  OBJECT: ReplicatedStorage.Effects.Ults.DeathKnight | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 34568  -  Edit
+  02:31:38.632    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.632    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.632    L38:             return require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.632  OBJECT: ReplicatedStorage.Effects.Ults.HLZombie | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8415  -  Edit
+  02:31:38.632    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.632  OBJECT: ReplicatedStorage.Effects.Ults.Orc4 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 84  -  Edit
+  02:31:38.632    L3: return require(script.Parent.Kargalgan);  -  Edit
+  02:31:38.632  OBJECT: ReplicatedStorage.Effects.Ults.IceElf4 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.632    L3: return require(script.Parent.Elf2);  -  Edit
+  02:31:38.632  OBJECT: ReplicatedStorage.Effects.Ults.HornDemon | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 80  -  Edit
+  02:31:38.632    L3: return require(script.Parent.Baran);  -  Edit
+  02:31:38.632  OBJECT: ReplicatedStorage.Effects.Ults.LimTaeGyu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 78  -  Edit
+  02:31:38.632    L3: return require(script.Parent.Liu);  -  Edit
+  02:31:38.632  OBJECT: ReplicatedStorage.Effects.Ults.WeakJinWoo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 81  -  Edit
+  02:31:38.632    L3: return require(script.Parent.JinWoo);  -  Edit
+  02:31:38.632  OBJECT: ReplicatedStorage.Effects.Ults.GoblinScout | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 81  -  Edit
+  02:31:38.632    L3: return require(script.Parent.RedAnt);  -  Edit
+  02:31:38.632  OBJECT: ReplicatedStorage.Effects.Ults.Magician | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.632    L3: return require(script.Parent.Esil);  -  Edit
+  02:31:38.632  OBJECT: ReplicatedStorage.Effects.Ults.Jinsuk | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.632    L3: return require(script.Parent.Tank);  -  Edit
+  02:31:38.633  OBJECT: ReplicatedStorage.Effects.Ults.StoneTitan | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 80  -  Edit
+  02:31:38.633    L3: return require(script.Parent.Giant);  -  Edit
+  02:31:38.633  OBJECT: ReplicatedStorage.Effects.Ults.MinSeok | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.633    L3: return require(script.Parent.Tank);  -  Edit
+  02:31:38.633  OBJECT: ReplicatedStorage.Effects.Ults.KangTaeshik | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.633    L3: return require(script.Parent.Hwan);  -  Edit
+  02:31:38.633  OBJECT: ReplicatedStorage.Effects.Ults.Yeti | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 80  -  Edit
+  02:31:38.633    L3: return require(script.Parent.XSnow);  -  Edit
+  02:31:38.633  OBJECT: ReplicatedStorage.Effects.Ults.RazorClaw | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 83  -  Edit
+  02:31:38.633    L3: return require(script.Parent.WareWolf);  -  Edit
+  02:31:38.633  OBJECT: ReplicatedStorage.Effects.Ults.WooJinChul | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.633    L3: return require(script.Parent.Goto);  -  Edit
+  02:31:38.633  OBJECT: ReplicatedStorage.Effects.Ults.YooJinHo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 86  -  Edit
+  02:31:38.633    L3: return require(script.Parent.Christopher);  -  Edit
+  02:31:38.633  OBJECT: ReplicatedStorage.Effects.Ults.HornBeast | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 85  -  Edit
+  02:31:38.633    L3: return require(script.Parent.ArmorGiant);  -  Edit
+  02:31:38.633  OBJECT: ReplicatedStorage.Effects.Ults.LeeChul | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.633    L3: return require(script.Parent.Tank);  -  Edit
+  02:31:38.634  OBJECT: ReplicatedStorage.Effects.Ults.Yogumunt | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 44713  -  Edit
+  02:31:38.634    L4: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.634    L5: local RocksModule = require(ReplicatedStorage.Effects.RocksModule);  -  Edit
+  02:31:38.634  OBJECT: ReplicatedStorage.Effects.Ults.LeeJooHee | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.634    L3: return require(script.Parent.Chae);  -  Edit
+  02:31:38.634  OBJECT: ReplicatedStorage.Effects.Ults.Groctar | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 84  -  Edit
+  02:31:38.634    L3: return require(script.Parent.Kargalgan);  -  Edit
+  02:31:38.634  OBJECT: ReplicatedStorage.Effects.Ults.GooJantae | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.634    L3: return require(script.Parent.Tank);  -  Edit
+  02:31:38.634  OBJECT: ReplicatedStorage.Effects.Ults.Orc1 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 84  -  Edit
+  02:31:38.634    L3: return require(script.Parent.Kargalgan);  -  Edit
+  02:31:38.635  OBJECT: ReplicatedStorage.Effects.Ults.JackOTank_Kit | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 55847  -  Edit
+  02:31:38.635    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.637  OBJECT: ReplicatedStorage.Effects.Ults.WitchQuerah | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 80850  -  Edit
+  02:31:38.637    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.637    L8: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.637    L9: local u1 = require(ReplicatedStorage.__OthersModules.SkillKitArise)(UltKit.Kit);  -  Edit
+  02:31:38.637    L720:         local v14 = require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.637    L730:         local v15 = require(Effects.UltAssets).Get("Tank");  -  Edit
+  02:31:38.637    L740:         local v16 = require(Effects.UltAssets).Get("HLMonarch");  -  Edit
+  02:31:38.638  OBJECT: ReplicatedStorage.Effects.Ults.JackOChoi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 73253  -  Edit
+  02:31:38.638    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.638    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.638    L899:         local v12 = require(Effects.UltAssets).Get("JongIn");  -  Edit
+  02:31:38.639  OBJECT: ReplicatedStorage.Effects.Ults.MummyBaek | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 81739  -  Edit
+  02:31:38.639    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.639    L8: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.639    L738:         local v16 = require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.639    L748:         local v17 = require(Effects.UltAssets).Get("Tank");  -  Edit
+  02:31:38.639    L758:         local v18 = require(Effects.UltAssets).Get("HLMonarch");  -  Edit
+  02:31:38.640  OBJECT: ReplicatedStorage.Effects.Ults.ZombieGoto | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 11447  -  Edit
+  02:31:38.640    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.640  OBJECT: ReplicatedStorage.Effects.Ults.PhantomLiu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 19881  -  Edit
+  02:31:38.640    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.640    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.641  OBJECT: ReplicatedStorage.Effects.Ults.CandyReaper | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 50203  -  Edit
+  02:31:38.641    L4: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.641    L5: local RocksModule = require(ReplicatedStorage.Effects.RocksModule);  -  Edit
+  02:31:38.642  OBJECT: ReplicatedStorage.Effects.Ults.VampireJinWoo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 50099  -  Edit
+  02:31:38.642    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.642    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.644  OBJECT: ReplicatedStorage.Effects.Ults.SugarWitch | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 147810  -  Edit
+  02:31:38.644    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.644    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.644    L1703:         return require(Effects.UltAssets).Get("Lisbeth");  -  Edit
+  02:31:38.644    L1721:         return require(Effects.UltAssets).Get("Gowther");  -  Edit
+  02:31:38.644    L1739:         return require(Effects.UltAssets).Get("Gowther");  -  Edit
+  02:31:38.644    L1757:         return require(Effects.UltAssets).Get("Tamaki");  -  Edit
+  02:31:38.645    L1775:         return require(Effects.UltAssets).Get("Tank");  -  Edit
+  02:31:38.645    L1793:         return require(Effects.UltAssets).Get("HLMonarch");  -  Edit
+  02:31:38.646  OBJECT: ReplicatedStorage.Effects.Ults.CountessWesil | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 68966  -  Edit
+  02:31:38.646    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.646    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.646    L720:         local v16 = require(Effects.UltAssets).Get("Diavolo");  -  Edit
+  02:31:38.646    L730:         local v17 = require(Effects.UltAssets).Get("JongIn");  -  Edit
+  02:31:38.646  OBJECT: ReplicatedStorage.Effects.Ults.Anos | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 23062  -  Edit
+  02:31:38.646    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.646    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.647  OBJECT: ReplicatedStorage.Effects.Ults.Misha | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 25836  -  Edit
+  02:31:38.647    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.647    L8: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.647    L97:         u12 = u12 or require(Effects.UtilityEffects);  -  Edit
+  02:31:38.647    L783:                 u12 = u12 or require(Effects.UtilityEffects);  -  Edit
+  02:31:38.647  OBJECT: ReplicatedStorage.Effects.Ults.Sasha | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14473  -  Edit
+  02:31:38.647    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.647    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.647    L8: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.647    L38:         u5 = require(Effects.UltAssets).Get("Freeza");  -  Edit
+  02:31:38.647  OBJECT: ReplicatedStorage.Effects.Ults.Eleonore | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9318  -  Edit
+  02:31:38.647    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.647    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.648  OBJECT: ReplicatedStorage.Effects.Ults.Zeshia | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 26980  -  Edit
+  02:31:38.648    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.649  OBJECT: ReplicatedStorage.Effects.Ults.Misa | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 72093  -  Edit
+  02:31:38.649    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.649    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.649    L1063:         local v22 = require(Effects.UltAssets).Get("Tank");  -  Edit
+  02:31:38.649    L1073:         local v23 = require(Effects.UltAssets).Get("HLMonarch");  -  Edit
+  02:31:38.649    L1083:         local v24 = require(Effects.UltAssets).Get("Motoyasu");  -  Edit
+  02:31:38.649    L1093:         local v25 = require(Effects.UltAssets).Get("HLJinWoo");  -  Edit
+  02:31:38.650  OBJECT: ReplicatedStorage.Effects.Ults.Tsubaki | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 62110  -  Edit
+  02:31:38.650    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.650    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.650    L735:         local v15 = require(Effects.UltAssets).Get("Diavolo");  -  Edit
+  02:31:38.651    L745:         local v16 = require(Effects.UltAssets).Get("Power");  -  Edit
+  02:31:38.652  OBJECT: ReplicatedStorage.Effects.Ults.BlackStar | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 72572  -  Edit
+  02:31:38.652    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.652    L8: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.652    L933:         local v15 = require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.652    L943:         local v16 = require(Effects.UltAssets).Get("Tank");  -  Edit
+  02:31:38.652    L953:         local v17 = require(Effects.UltAssets).Get("HLMonarch");  -  Edit
+  02:31:38.652    L963:         local v18 = require(Effects.UltAssets).Get("Diavolo");  -  Edit
+  02:31:38.653  OBJECT: ReplicatedStorage.Effects.Ults.Crona | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 81569  -  Edit
+  02:31:38.653    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.653    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.653    L1012:         local v23 = require(Effects.UltAssets).Get("Diavolo");  -  Edit
+  02:31:38.653    L1022:         local v24 = require(Effects.UltAssets).Get("Power");  -  Edit
+  02:31:38.655  OBJECT: ReplicatedStorage.Effects.Ults.DeathTheKid | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 92470  -  Edit
+  02:31:38.655    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.655    L8: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.655    L984:         local v26 = require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.655    L994:         local v27 = require(Effects.UltAssets).Get("Tank");  -  Edit
+  02:31:38.655    L1004:         local v28 = require(Effects.UltAssets).Get("HLMonarch");  -  Edit
+  02:31:38.655    L1014:         local v29 = require(Effects.UltAssets).Get("Diavolo");  -  Edit
+  02:31:38.657  OBJECT: ReplicatedStorage.Effects.Ults.Maka | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79146  -  Edit
+  02:31:38.657    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.657    L8: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.657    L756:         local v19 = require(Effects.UltAssets).Get("Diavolo");  -  Edit
+  02:31:38.657    L766:         local v20 = require(Effects.UltAssets).Get("Power");  -  Edit
+  02:31:38.658  OBJECT: ReplicatedStorage.Effects.Ults.KishinAsura | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 82278  -  Edit
+  02:31:38.658    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.658    L8: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.658    L942:         local v21 = require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.658    L952:         local v22 = require(Effects.UltAssets).Get("Tank");  -  Edit
+  02:31:38.658    L962:         local v23 = require(Effects.UltAssets).Get("HLMonarch");  -  Edit
+  02:31:38.658    L972:         local v24 = require(Effects.UltAssets).Get("Diavolo");  -  Edit
+  02:31:38.658  OBJECT: ReplicatedStorage.Effects.Ults.Yuzuriha | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9078  -  Edit
+  02:31:38.658    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.659  OBJECT: ReplicatedStorage.Effects.Ults.Chobei | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 32488  -  Edit
+  02:31:38.659    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.659    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.659    L37:             return require(Effects.UltAssets).Get("Power");  -  Edit
+  02:31:38.660  OBJECT: ReplicatedStorage.Effects.Ults.Tenza | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 50438  -  Edit
+  02:31:38.660    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.660    L8: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.660    L212:             return require(Effects.UltAssets).Get("Igris");  -  Edit
+  02:31:38.661  OBJECT: ReplicatedStorage.Effects.Ults.Sagiri | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 21080  -  Edit
+  02:31:38.661    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.661    L105:         u13 = u13 or require(Effects.UtilityEffects);  -  Edit
+  02:31:38.661    L639:                 u13 = u13 or require(Effects.UtilityEffects);  -  Edit
+  02:31:38.661  OBJECT: ReplicatedStorage.Effects.Ults.Gabimaru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 38058  -  Edit
+  02:31:38.661    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.661    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.661    L48:             return require(Effects.UltAssets).Get("JongIn");  -  Edit
+  02:31:38.662  OBJECT: ReplicatedStorage.Effects.Ults.LordRien | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 32213  -  Edit
+  02:31:38.662    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.662    L142:         u15 = u15 or require(Effects.UtilityEffects);  -  Edit
+  02:31:38.662    L982:                 u15 = u15 or require(Effects.UtilityEffects);  -  Edit
+  02:31:38.662  OBJECT: ReplicatedStorage.Effects.Ults.Bellion | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 22961  -  Edit
+  02:31:38.662    L4: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.663  OBJECT: ReplicatedStorage.Effects.Ults.Kaisel | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5752  -  Edit
+  02:31:38.663    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.663  OBJECT: ReplicatedStorage.Effects.Ults.LanternImp | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 18660  -  Edit
+  02:31:38.663    L5: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.663    L6: local RocksModule = require(ReplicatedStorage.Effects.RocksModule);  -  Edit
+  02:31:38.664  OBJECT: ReplicatedStorage.Effects.Ults.CandyMimic | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 28195  -  Edit
+  02:31:38.664    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.664    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.664  OBJECT: ReplicatedStorage.Effects.Ults.BrutePumpkinTusk | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 33247  -  Edit
+  02:31:38.664    L4: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.664    L5: local RocksModule = require(ReplicatedStorage.Effects.RocksModule);  -  Edit
+  02:31:38.666  OBJECT: ReplicatedStorage.Effects.Ults.VampireBaran | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 82021  -  Edit
+  02:31:38.666    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.666    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.666    L302:         local v23 = require(Effects.UltAssets).Get("Baram");  -  Edit
+  02:31:38.667  OBJECT: ReplicatedStorage.Effects.Ults.BloodButler | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 81631  -  Edit
+  02:31:38.667    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.667    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.667    L722:         local v19 = require(Effects.UltAssets).Get("Diavolo");  -  Edit
+  02:31:38.667    L732:         local v20 = require(Effects.UltAssets).Get("JongIn");  -  Edit
+  02:31:38.667  OBJECT: ReplicatedStorage.Effects.Ults.MoonHunter | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 80  -  Edit
+  02:31:38.667    L3: return require(script.Parent.Sinon);  -  Edit
+  02:31:38.668  OBJECT: ReplicatedStorage.Effects.Ults.BruteWerewolfIron | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 70758  -  Edit
+  02:31:38.669    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.669    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.669    L899:         local v16 = require(Effects.UltAssets).Get("JongIn");  -  Edit
+  02:31:38.669  OBJECT: ReplicatedStorage.Effects.Ults.BruteLichKargalgan | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 21150  -  Edit
+  02:31:38.669    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.669    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.670  OBJECT: ReplicatedStorage.Effects.Ults.NightmareMonarch | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 30660  -  Edit
+  02:31:38.670    L5: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.670  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Cid | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14054  -  Edit
+  02:31:38.670    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.670    L5: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.670    L8:     return require(script.Parent.Cid);  -  Edit
+  02:31:38.670  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Rimuru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 19129  -  Edit
+  02:31:38.670    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.670    L5: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.670    L8:     return require(script.Parent.Rimuru);  -  Edit
+  02:31:38.671  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Escanor | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9764  -  Edit
+  02:31:38.671    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.671    L5: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.671    L8:     return require(script.Parent.Escanor);  -  Edit
+  02:31:38.671  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Emilia | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 20890  -  Edit
+  02:31:38.672    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.672    L7: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.672    L10:     return require(script.Parent.Emilia);  -  Edit
+  02:31:38.672    L64:             return require(Effects.UltAssets).Get("Emilia");  -  Edit
+  02:31:38.672  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Kirito | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9261  -  Edit
+  02:31:38.672    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.672    L5: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.672    L8:     return require(script.Parent.Kirito);  -  Edit
+  02:31:38.672  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Meliodas | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14373  -  Edit
+  02:31:38.672    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.672    L5: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.672    L8:     return require(script.Parent.Meliodas);  -  Edit
+  02:31:38.672  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Mirajane | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14099  -  Edit
+  02:31:38.673    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.673    L5: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.673    L8:     return require(script.Parent.Mirajane);  -  Edit
+  02:31:38.673  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Iskandar | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 16298  -  Edit
+  02:31:38.673    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.673    L7: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.673    L10:     return require(script.Parent.Iskandar);  -  Edit
+  02:31:38.673    L491:         u28 = u28 or require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.673  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Demiurge | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 18913  -  Edit
+  02:31:38.673    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.673    L5: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.673    L8:     return require(script.Parent.Demiurge);  -  Edit
+  02:31:38.674  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Yoriichi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2284  -  Edit
+  02:31:38.674    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yoriichi");  -  Edit
+  02:31:38.674    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.674    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.674    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.674    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.674    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.674  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Shinra | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14732  -  Edit
+  02:31:38.674    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.674    L5: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.674    L8:     return require(script.Parent.Shinra);  -  Edit
+  02:31:38.674  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Rengoku | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2235  -  Edit
+  02:31:38.674    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Rengoku");  -  Edit
+  02:31:38.674    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.674    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.674    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.674    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.674    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.674  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Frieren | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5336  -  Edit
+  02:31:38.674    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Frieren");  -  Edit
+  02:31:38.674    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.674    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.674    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.674    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.674    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.675  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Eren | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7248  -  Edit
+  02:31:38.675    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Eren");  -  Edit
+  02:31:38.675    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.675    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.675    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.675    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.675    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.675  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Kaneki | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3627  -  Edit
+  02:31:38.675    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kaneki");  -  Edit
+  02:31:38.675    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.675    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.675    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.675    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.675    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.675  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Yuta | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4463  -  Edit
+  02:31:38.675    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yuta");  -  Edit
+  02:31:38.675    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.675    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.675    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.675    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.675    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.676  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Anos | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 23062  -  Edit
+  02:31:38.676    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.676    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.676  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Goku | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2605  -  Edit
+  02:31:38.676    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kame");  -  Edit
+  02:31:38.676    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.676    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.676    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.676    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.676    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.676  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_Jugo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2847  -  Edit
+  02:31:38.676    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Jugo");  -  Edit
+  02:31:38.676    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.676    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.676    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.676    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.676    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.676  OBJECT: ReplicatedStorage.Effects.Ults.Angelic_JinWoo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7278  -  Edit
+  02:31:38.676    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("JinWoo");  -  Edit
+  02:31:38.676    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.676    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.676    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.676    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.676    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.677  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Maka | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 26974  -  Edit
+  02:31:38.677    L5: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.677  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Tamak | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 30340  -  Edit
+  02:31:38.677    L5: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.678  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Gabimaru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 38058  -  Edit
+  02:31:38.678    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.678    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.678    L48:             return require(Effects.UltAssets).Get("JongIn");  -  Edit
+  02:31:38.678  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Ichigo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2792  -  Edit
+  02:31:38.678    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ichigo");  -  Edit
+  02:31:38.678    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.678    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.678    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.678    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.678    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.678  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Madara | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7845  -  Edit
+  02:31:38.679    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Madara");  -  Edit
+  02:31:38.679    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.679    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.679    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.679    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.679    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.679  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Beerus | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4804  -  Edit
+  02:31:38.679    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Beerus");  -  Edit
+  02:31:38.679    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.679    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.679    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.679    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.679    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.679  OBJECT: ReplicatedStorage.Effects.Ults.Divine_BaranAwk | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2886  -  Edit
+  02:31:38.679    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Baram");  -  Edit
+  02:31:38.679    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.679    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.679    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.679    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.679    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.679  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Netero | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1549  -  Edit
+  02:31:38.679    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Liu");  -  Edit
+  02:31:38.679    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.679    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.679    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.679    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.679    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.680  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Bellion | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 22961  -  Edit
+  02:31:38.680    L4: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.680  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Antares | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 34855  -  Edit
+  02:31:38.680    L4: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.681  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Sagiri | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 21080  -  Edit
+  02:31:38.681    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.681    L105:         u13 = u13 or require(Effects.UtilityEffects);  -  Edit
+  02:31:38.681    L639:                 u13 = u13 or require(Effects.UtilityEffects);  -  Edit
+  02:31:38.681  OBJECT: ReplicatedStorage.Effects.Ults.Divine_DeathTheKid | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9901  -  Edit
+  02:31:38.681    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.681  OBJECT: ReplicatedStorage.Effects.Ults.Divine_Yhwach | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5504  -  Edit
+  02:31:38.681    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yhwach");  -  Edit
+  02:31:38.681    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.681    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.681    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.681    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.681    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.682  OBJECT: ReplicatedStorage.Effects.Ults.Divine_KishinAsura | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14227  -  Edit
+  02:31:38.682    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.682  OBJECT: ReplicatedStorage.Effects.Ults.Divine_LordRien | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 32213  -  Edit
+  02:31:38.682    L7: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.682    L142:         u15 = u15 or require(Effects.UtilityEffects);  -  Edit
+  02:31:38.682    L982:                 u15 = u15 or require(Effects.UtilityEffects);  -  Edit
+  02:31:38.683  OBJECT: ReplicatedStorage.Effects.Ults.Alucard | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 6364  -  Edit
+  02:31:38.683    L10: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ulquiorra");  -  Edit
+  02:31:38.683    L11: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.683    L12: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.683    L13: local DataAccess = require(SharedModules.DataAccess);  -  Edit
+  02:31:38.683    L14: local LightningBolt = require(__OthersModules.LightningBolt);  -  Edit
+  02:31:38.683  OBJECT: ReplicatedStorage.Effects.Ults.Paiidos | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 27630  -  Edit
+  02:31:38.683    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.683    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.684  OBJECT: ReplicatedStorage.Effects.Ults.PaidosDev | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 24553  -  Edit
+  02:31:38.684    L5: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.685  OBJECT: ReplicatedStorage.Effects.Ults.EclipseSaber | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 57868  -  Edit
+  02:31:38.685    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.685    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.685    L39:             return require(Effects.UltAssets).Get("Alice");  -  Edit
+  02:31:38.686  OBJECT: ReplicatedStorage.Effects.Ults.EclipseMadara | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 39230  -  Edit
+  02:31:38.686    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.686    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.686    L56:             return require(Effects.UltAssets).Get("Madara");  -  Edit
+  02:31:38.686  OBJECT: ReplicatedStorage.Effects.Ults.EclipseKokushibo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 40997  -  Edit
+  02:31:38.686    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.686    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.687    L91:             return require(Effects.UltAssets).Get("Power");  -  Edit
+  02:31:38.687    L106:             return require(Effects.UltAssets).Get("Kokushibo");  -  Edit
+  02:31:38.688  OBJECT: ReplicatedStorage.Effects.Ults.EclipseAizen | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 50271  -  Edit
+  02:31:38.688    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.688    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.688    L347:             return require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.688    L678:             return require(Effects.UltAssets).Get("Aizen");  -  Edit
+  02:31:38.688  OBJECT: ReplicatedStorage.Effects.Ults.EclipseNatsu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 39630  -  Edit
+  02:31:38.688    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.688    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.688    L282:             return require(Effects.UltAssets).Get("JongIn");  -  Edit
+  02:31:38.688    L298:             return require(Effects.UltAssets).Get("Natsu");  -  Edit
+  02:31:38.689  OBJECT: ReplicatedStorage.Effects.Ults.EclipseMakima | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 29484  -  Edit
+  02:31:38.689    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.689    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.689    L211:             return require(Effects.UltAssets).Get("Makima");  -  Edit
+  02:31:38.690  OBJECT: ReplicatedStorage.Effects.Ults.NightmareMonarchV2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 59774  -  Edit
+  02:31:38.690    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.690    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.690    L73:             return require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.691  OBJECT: ReplicatedStorage.Effects.Ults.HL26Chae | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 50178  -  Edit
+  02:31:38.691    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.691    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.691    L87:             return require(Effects.UltAssets).Get("Chae");  -  Edit
+  02:31:38.691    L103:             return require(Effects.UltAssets).Get("Diavolo");  -  Edit
+  02:31:38.692  OBJECT: ReplicatedStorage.Effects.Ults.HL26Igris | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 49742  -  Edit
+  02:31:38.692    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.692    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.692    L102:             return require(Effects.UltAssets).Get("Igris");  -  Edit
+  02:31:38.692    L118:             return require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.693  OBJECT: ReplicatedStorage.Effects.Ults.HL26Beru | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 56474  -  Edit
+  02:31:38.693    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.693    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.693    L81:             return require(Effects.UltAssets).Get("JongIn");  -  Edit
+  02:31:38.693    L97:             return require(Effects.UltAssets).Get("Beru");  -  Edit
+  02:31:38.694  OBJECT: ReplicatedStorage.Effects.Ults.HL26Bellion | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 35776  -  Edit
+  02:31:38.694    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.694    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.694    L40:             return require(Effects.UltAssets).Get("HLScare");  -  Edit
+  02:31:38.694  OBJECT: ReplicatedStorage.Effects.Ults.BellionV2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 82  -  Edit
+  02:31:38.694    L3: return require(script.Parent.Bellion);  -  Edit
+  02:31:38.696  OBJECT: ReplicatedStorage.Effects.Ults.Rudo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 63820  -  Edit
+  02:31:38.696    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.696    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.696    L87:             return require(Effects.UltAssets).Get("Power");  -  Edit
+  02:31:38.697  OBJECT: ReplicatedStorage.Effects.Ults.Zanka | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 62620  -  Edit
+  02:31:38.697    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.697    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.697    L79:             return require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.698  OBJECT: ReplicatedStorage.Effects.Ults.Riyo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 56350  -  Edit
+  02:31:38.698    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.698    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.698    L79:             return require(Effects.UltAssets).Get("Levi");  -  Edit
+  02:31:38.700  OBJECT: ReplicatedStorage.Effects.Ults.Enjin | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 76853  -  Edit
+  02:31:38.700    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.700    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.700    L65:             return require(Effects.UltAssets).Get("Power");  -  Edit
+  02:31:38.701  OBJECT: ReplicatedStorage.Effects.Ults.Jabber | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 59740  -  Edit
+  02:31:38.701    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.701    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.701    L68:             return require(Effects.UltAssets).Get("AntQueen");  -  Edit
+  02:31:38.702  OBJECT: ReplicatedStorage.Effects.Ults.Arkha | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 59590  -  Edit
+  02:31:38.702    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.702    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.702    L80:             return require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.703  OBJECT: ReplicatedStorage.Effects.Ults.Architect | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 48431  -  Edit
+  02:31:38.703    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.703    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.703    L103:             return require(Effects.UltAssets).Get("Ulquiorra");  -  Edit
+  02:31:38.705  OBJECT: ReplicatedStorage.Effects.Ults.BloodMoonSovereign | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 69208  -  Edit
+  02:31:38.705    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.705    L7: local AngelicKit = require(Effects.AngelicKit);  -  Edit
+  02:31:38.705    L192:             return require(Effects.UltAssets).Get("Madara");  -  Edit
+  02:31:38.705    L205:             return require(Effects.UltAssets).Get("Asta");  -  Edit
+  02:31:38.705    L232:             return require(Effects.UltAssets).Get("Ulquiorra");  -  Edit
+  02:31:38.705    L1672:         local success, result = pcall(require, Effects.RocksModule);  -  Edit
+  02:31:38.706  OBJECT: ReplicatedStorage.Effects.Ults.EmberLancer | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 57345  -  Edit
+  02:31:38.706    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.706    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.706    L84:             return require(Effects.UltAssets).Get("JongIn");  -  Edit
+  02:31:38.707  OBJECT: ReplicatedStorage.Effects.Ults.WyvernWitch | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 42976  -  Edit
+  02:31:38.707    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.707    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.707    L85:             return require(Effects.UltAssets).Get("HLGhost");  -  Edit
+  02:31:38.708  OBJECT: ReplicatedStorage.Effects.Ults.DrakeValkyrie | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 40662  -  Edit
+  02:31:38.708    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.708    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.708    L72:             return require(Effects.UltAssets).Get("Power");  -  Edit
+  02:31:38.708  OBJECT: ReplicatedStorage.Effects.Ults.Seiryu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 35674  -  Edit
+  02:31:38.708    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.708    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.708  OBJECT: ReplicatedStorage.Effects.Ults.BrazilEsil | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.708    L3: return require(script.Parent.Esil);  -  Edit
+  02:31:38.708  OBJECT: ReplicatedStorage.Effects.Ults.BrazilChae | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.708    L3: return require(script.Parent.Chae);  -  Edit
+  02:31:38.708  OBJECT: ReplicatedStorage.Effects.Ults.BrazilIgris | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 80  -  Edit
+  02:31:38.708    L3: return require(script.Parent.Igris);  -  Edit
+  02:31:38.708  OBJECT: ReplicatedStorage.Effects.Ults.BrazilJinWoo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 81  -  Edit
+  02:31:38.708    L3: return require(script.Parent.JinWoo);  -  Edit
+  02:31:38.709  OBJECT: ReplicatedStorage.Effects.Ults.Umbrael | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 39212  -  Edit
+  02:31:38.709    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.709    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.709    L56:             return require(Effects.UltAssets).Get("Madara");  -  Edit
+  02:31:38.710  OBJECT: ReplicatedStorage.Effects.Ults.Shin | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 24784  -  Edit
+  02:31:38.710    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.710    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.710  OBJECT: ReplicatedStorage.Effects.Ults.LuXiaotang | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 30570  -  Edit
+  02:31:38.710    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.710    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.711  OBJECT: ReplicatedStorage.Effects.Ults.Heisuke | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 38195  -  Edit
+  02:31:38.711    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.711    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.712  OBJECT: ReplicatedStorage.Effects.Ults.Nagumo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 39984  -  Edit
+  02:31:38.712    L6: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.712    L7: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.712  OBJECT: ReplicatedStorage.Effects.Ults.Osaragi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 23689  -  Edit
+  02:31:38.712    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.712    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.714  OBJECT: ReplicatedStorage.Effects.Ults.Sakamoto | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 74472  -  Edit
+  02:31:38.714    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.714    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.715  OBJECT: ReplicatedStorage.Effects.Ults.Hanayama | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 40645  -  Edit
+  02:31:38.715    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.715    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.715  OBJECT: ReplicatedStorage.Effects.Ults.Doppo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 25302  -  Edit
+  02:31:38.715    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.715    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.715  OBJECT: ReplicatedStorage.Effects.Ults.Retsu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 80  -  Edit
+  02:31:38.715    L3: return require(script.Parent.Akaza);  -  Edit
+  02:31:38.716  OBJECT: ReplicatedStorage.Effects.Ults.BakiHanma | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 33477  -  Edit
+  02:31:38.716    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.716    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.716  OBJECT: ReplicatedStorage.Effects.Ults.Pickle | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 79  -  Edit
+  02:31:38.716    L3: return require(script.Parent.Eren);  -  Edit
+  02:31:38.717  OBJECT: ReplicatedStorage.Effects.Ults.Yujiro | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 39496  -  Edit
+  02:31:38.717    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.717    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.717  OBJECT: ReplicatedStorage.Effects.Ults.Deku | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 27708  -  Edit
+  02:31:38.717    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.717    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.718  OBJECT: ReplicatedStorage.Effects.Ults.Bakugo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 30832  -  Edit
+  02:31:38.718    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.718    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.719  OBJECT: ReplicatedStorage.Effects.Ults.Todoroki | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 45175  -  Edit
+  02:31:38.719    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.719    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.720  OBJECT: ReplicatedStorage.Effects.Ults.Hawks | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 28826  -  Edit
+  02:31:38.720    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.720    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.720  OBJECT: ReplicatedStorage.Effects.Ults.AllForOne | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 39735  -  Edit
+  02:31:38.720    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.720    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.721  OBJECT: ReplicatedStorage.Effects.Ults.Shigaraki | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 43618  -  Edit
+  02:31:38.721    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.721    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.721  OBJECT: ReplicatedStorage.Effects.Ults.Akame | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 81  -  Edit
+  02:31:38.721    L3: return require(script.Parent.Sagiri);  -  Edit
+  02:31:38.721  OBJECT: ReplicatedStorage.Effects.Ults.Leone | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 81  -  Edit
+  02:31:38.721    L3: return require(script.Parent.Chobei);  -  Edit
+  02:31:38.721  OBJECT: ReplicatedStorage.Effects.Ults.Myne | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 83  -  Edit
+  02:31:38.721    L3: return require(script.Parent.Yuzuriha);  -  Edit
+  02:31:38.721  OBJECT: ReplicatedStorage.Effects.Ults.Tatsumi | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 83  -  Edit
+  02:31:38.721    L3: return require(script.Parent.Gabimaru);  -  Edit
+  02:31:38.721  OBJECT: ReplicatedStorage.Effects.Ults.Budo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 80  -  Edit
+  02:31:38.721    L3: return require(script.Parent.Tenza);  -  Edit
+  02:31:38.721  OBJECT: ReplicatedStorage.Effects.Ults.Esdeath | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 83  -  Edit
+  02:31:38.721    L3: return require(script.Parent.LordRien);  -  Edit
+  02:31:38.722  OBJECT: ReplicatedStorage.Effects.Ults.Casca | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 24113  -  Edit
+  02:31:38.722    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.722    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.723  OBJECT: ReplicatedStorage.Effects.Ults.Griffith | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 28990  -  Edit
+  02:31:38.723    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.723    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.723  OBJECT: ReplicatedStorage.Effects.Ults.Farnese | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 27704  -  Edit
+  02:31:38.723    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.723    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.724  OBJECT: ReplicatedStorage.Effects.Ults.Guts | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 35615  -  Edit
+  02:31:38.724    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.724    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.724  OBJECT: ReplicatedStorage.Effects.Ults.Zodd | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 28332  -  Edit
+  02:31:38.724    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.724    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.725  OBJECT: ReplicatedStorage.Effects.Ults.Femto | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 28834  -  Edit
+  02:31:38.725    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.725    L5: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.725  OBJECT: ReplicatedStorage.Effects.Cutscenes.AriseNormal | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9438  -  Edit
+  02:31:38.725    L13: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.725    L14: require(Effects.RocksModule);  -  Edit
+  02:31:38.725    L15: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.725    L16: require(Effects.GenericEffects);  -  Edit
+  02:31:38.725    L17: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.725    L18: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.725    L19: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.725    L20: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.725    L30:     local v6 = require(Indexer.PetsInfo)[p5.Pet];  -  Edit
+  02:31:38.726  OBJECT: ReplicatedStorage.Effects.Cutscenes.BeruSpawn | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3210  -  Edit
+  02:31:38.726    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.726    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.726    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.726    L17: require(Effects.GenericEffects);  -  Edit
+  02:31:38.726    L18: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.726    L19: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.726    L20: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.726    L21: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.726  OBJECT: ReplicatedStorage.Effects.Cutscenes.QueenDeath | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2876  -  Edit
+  02:31:38.726    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.726    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.726    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.726    L17: require(Effects.GenericEffects);  -  Edit
+  02:31:38.726    L18: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.726    L19: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.726    L20: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.726    L21: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.726  OBJECT: ReplicatedStorage.Effects.Cutscenes.Arise | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 15286  -  Edit
+  02:31:38.726    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.726    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.726    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.727    L17: require(Effects.GenericEffects);  -  Edit
+  02:31:38.727    L18: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.727    L19: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.727    L20: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.727    L21: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.727    L93:         local WarnModule = require(SharedModules.WarnModule);  -  Edit
+  02:31:38.727    L172:         local WarnModule = require(SharedModules.WarnModule);  -  Edit
+  02:31:38.727    L385:         local WarnModule = require(SharedModules.WarnModule);  -  Edit
+  02:31:38.727    L420:             local WarnModule = require(SharedModules.WarnModule);  -  Edit
+  02:31:38.727    L442:         local WarnModule = require(SharedModules.WarnModule);  -  Edit
+  02:31:38.727  OBJECT: ReplicatedStorage.Effects.Cutscenes.BossRoom | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5975  -  Edit
+  02:31:38.727    L14: require(Effects.UtilityEffects);  -  Edit
+  02:31:38.727    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.727    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.727    L17: require(Effects.GenericEffects);  -  Edit
+  02:31:38.727    L18: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.727    L19: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.727    L20: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.727    L21: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.727  OBJECT: ReplicatedStorage.Effects.Cutscenes.SnowSpawn | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7955  -  Edit
+  02:31:38.727    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.727    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.727    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.727    L17: require(Effects.GenericEffects);  -  Edit
+  02:31:38.727    L18: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.727    L19: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.727    L20: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.727    L21: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.728  OBJECT: ReplicatedStorage.Effects.Cutscenes.UpgradePet | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9093  -  Edit
+  02:31:38.728    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.728    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.728    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.728    L17: require(Effects.GenericEffects);  -  Edit
+  02:31:38.728    L18: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.728    L19: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.728    L20: local UiLayers = require(SharedModules.Others.UiLayers);  -  Edit
+  02:31:38.728    L21: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.728    L22: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.728  OBJECT: ReplicatedStorage.Effects.Cutscenes.GateEnter | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10849  -  Edit
+  02:31:38.728    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.728    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.728    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.728    L17: require(Effects.GenericEffects);  -  Edit
+  02:31:38.728    L18: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.728    L19: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.728    L20: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.728    L21: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.728    L316:         require(SharedModules.PartyClient).ShowWorldTeleport(p30.World);  -  Edit
+  02:31:38.728    L354:         local ShowWorldTeleport = require(SharedModules.PartyClient).ShowWorldTeleport;  -  Edit
+  02:31:38.728  OBJECT: ReplicatedStorage.Effects.Cutscenes.QueenDeath2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2895  -  Edit
+  02:31:38.728    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.728    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.728    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.728    L17: require(Effects.GenericEffects);  -  Edit
+  02:31:38.728    L18: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.728    L19: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.728    L20: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.729    L21: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.729    L73:     require(ReplicatedStorage.Effects.Cutscenes.BeruSpawn2)();  -  Edit
+  02:31:38.729  OBJECT: ReplicatedStorage.Effects.Cutscenes.BeruSpawn2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3176  -  Edit
+  02:31:38.729    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.729    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.729    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.729    L17: require(Effects.GenericEffects);  -  Edit
+  02:31:38.729    L18: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.729    L19: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.729    L20: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.729    L21: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.729  OBJECT: ReplicatedStorage.Effects.Cutscenes.Arise2 | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8997  -  Edit
+  02:31:38.729    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.729    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.729    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.729    L17: require(Effects.GenericEffects);  -  Edit
+  02:31:38.729    L18: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.729    L19: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.729    L20: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.729    L21: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.729  OBJECT: ReplicatedStorage.Effects.Cutscenes.StatueAwaken | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3801  -  Edit
+  02:31:38.729    L6: local StatueAwake = require(ReplicatedStorage.Effects.StatueAwake);  -  Edit
+  02:31:38.729    L7: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.729    L43:     local Icon = require(ReplicatedStorage.__OthersModules.TopbarPlus.Icon);  -  Edit
+  02:31:38.730  OBJECT: ReplicatedStorage.Effects.Cutscenes.WorldBossSpawn | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14249  -  Edit
+  02:31:38.730    L12: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.730    L13: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.730    L14: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.730    L15: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.730    L16: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.730    L17: local GameSounds = require(SharedModules.Others.GameSounds);  -  Edit
+  02:31:38.730    L261:     local Icon = require(ReplicatedStorage.__OthersModules.TopbarPlus.Icon);  -  Edit
+  02:31:38.730  OBJECT: ReplicatedStorage.Effects.Cutscenes.AntaresEclipse | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 25308  -  Edit
+  02:31:38.730    L13: local UtilityEffects = require(ReplicatedStorage.Effects.UtilityEffects);  -  Edit
+  02:31:38.730    L14: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.730    L15: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.730    L16: local AssetsByPlace = require(SharedModules.Others.AssetsByPlace);  -  Edit
+  02:31:38.730    L17: local GameSounds = require(SharedModules.Others.GameSounds);  -  Edit
+  02:31:38.730    L430:     local Icon = require(ReplicatedStorage.__OthersModules.TopbarPlus.Icon);  -  Edit
+  02:31:38.731  OBJECT: ReplicatedStorage.Effects.Cutscenes.DragonRaidCut | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 18035  -  Edit
+  02:31:38.731    L10: local UtilityEffects = require(ReplicatedStorage.Effects.UtilityEffects);  -  Edit
+  02:31:38.731    L11: local GuiFunctions = require(SharedModules.Others.GuiFunctions);  -  Edit
+  02:31:38.731    L12: local GameSounds = require(SharedModules.Others.GameSounds);  -  Edit
+  02:31:38.731    L353:     local success, result = pcall(require, ReplicatedStorage.__OthersModules.TopbarPlus.Icon);  -  Edit
+  02:31:38.731  OBJECT: ReplicatedStorage.Effects.Arts.BlueHellfire | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2989  -  Edit
+  02:31:38.731    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Baram");  -  Edit
+  02:31:38.731    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.731    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.731    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.731    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.731    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.731  OBJECT: ReplicatedStorage.Effects.Arts.InfernalReign | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2261  -  Edit
+  02:31:38.731    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("HLJinWoo");  -  Edit
+  02:31:38.731    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.731    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.731    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.731    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.731    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.731  OBJECT: ReplicatedStorage.Effects.Arts.EmeraldEdge | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2706  -  Edit
+  02:31:38.731    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Mihalk");  -  Edit
+  02:31:38.731    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.731    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.731    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.731    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.731    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.731  OBJECT: ReplicatedStorage.Effects.Arts.TitanDance | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1716  -  Edit
+  02:31:38.731    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Levi");  -  Edit
+  02:31:38.731    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.731    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.731    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.732    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.732    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.732  OBJECT: ReplicatedStorage.Effects.Arts.CrimsonOath | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2090  -  Edit
+  02:31:38.732    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Igris");  -  Edit
+  02:31:38.732    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.732    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.732    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.732    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.732    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.732  OBJECT: ReplicatedStorage.Effects.Arts.AxeRift | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3098  -  Edit
+  02:31:38.732    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Stark");  -  Edit
+  02:31:38.732    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.732    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.732    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.732    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.732    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.732  OBJECT: ReplicatedStorage.Effects.Arts.ShadowBreak | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7481  -  Edit
+  02:31:38.732    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("JinWoo");  -  Edit
+  02:31:38.732    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.732    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.732    L16: local GenericEffects = require(Effects.GenericEffects);  -  Edit
+  02:31:38.732    L17: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.732    L18: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.732    L19: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.732  OBJECT: ReplicatedStorage.Effects.Arts.MoonFall | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1600  -  Edit
+  02:31:38.732    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kokushibo");  -  Edit
+  02:31:38.732    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.732    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.732    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.732    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.732    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.732  OBJECT: ReplicatedStorage.Effects.Arts.FlameDivine | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2123  -  Edit
+  02:31:38.732    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yoriichi");  -  Edit
+  02:31:38.733    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.733    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.733    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.733    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.733    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.733  OBJECT: ReplicatedStorage.Effects.Arts.WesilGrace | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2258  -  Edit
+  02:31:38.733    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Esil");  -  Edit
+  02:31:38.733    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.733    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.733    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.733    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.733    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.733  OBJECT: ReplicatedStorage.Effects.Arts.HwanExecution | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2986  -  Edit
+  02:31:38.733    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Hwan");  -  Edit
+  02:31:38.733    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.733    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.733    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.733    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.733    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.733  OBJECT: ReplicatedStorage.Effects.Arts.YhamchSpiritBarrage | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5121  -  Edit
+  02:31:38.733    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Yhwach");  -  Edit
+  02:31:38.733    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.733    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.733    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.733    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.733    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.733  OBJECT: ReplicatedStorage.Effects.Arts.AstaBlackCrimson | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2870  -  Edit
+  02:31:38.733    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Asta");  -  Edit
+  02:31:38.733    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.733    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.734    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.734    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.734    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.734  OBJECT: ReplicatedStorage.Effects.Arts.KanekiBloodFrenzy | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3324  -  Edit
+  02:31:38.734    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kaneki");  -  Edit
+  02:31:38.734    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.734    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.735    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.735    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.735    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.735  OBJECT: ReplicatedStorage.Effects.Arts.TankCataclysm | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3334  -  Edit
+  02:31:38.735    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Tank");  -  Edit
+  02:31:38.735    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.735    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.735    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.735    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.735    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.735  OBJECT: ReplicatedStorage.Effects.Arts.KafkaMeteorDive | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3948  -  Edit
+  02:31:38.735    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Kafka");  -  Edit
+  02:31:38.735    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.735    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.735    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.735    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.735    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.735  OBJECT: ReplicatedStorage.Effects.Arts.JungleMonarchRush | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1935  -  Edit
+  02:31:38.735    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Keran");  -  Edit
+  02:31:38.735    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.735    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.735    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.735    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.735    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.735  OBJECT: ReplicatedStorage.Effects.Arts.SangoGetsuga | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2879  -  Edit
+  02:31:38.735    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Ichigo");  -  Edit
+  02:31:38.735    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.735    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.735    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.735    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.735    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.736  OBJECT: ReplicatedStorage.Effects.Arts.TornadoEarthWrath | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3723  -  Edit
+  02:31:38.736    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Tornado");  -  Edit
+  02:31:38.736    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.736    L15: require(Effects.RocksModule);  -  Edit
+  02:31:38.736    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.736    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.736    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.736  OBJECT: ReplicatedStorage.Effects.Arts.LongInFlameJudgment | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5118  -  Edit
+  02:31:38.736    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("JongIn");  -  Edit
+  02:31:38.736    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.736    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.736    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.736    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.736    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.736  OBJECT: ReplicatedStorage.Effects.Arts.SaitamaSeriousPunch | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3167  -  Edit
+  02:31:38.736    L12: local u1 = require(ReplicatedStorage.Effects.UltAssets).Ref("Saitama");  -  Edit
+  02:31:38.736    L14: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.736    L15: local RocksModule = require(Effects.RocksModule);  -  Edit
+  02:31:38.736    L16: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.736    L17: require(__OthersModules.FastCastRedux);  -  Edit
+  02:31:38.736    L18: require(__OthersModules.PartCache);  -  Edit
+  02:31:38.736  OBJECT: ReplicatedStorage.Effects.Arts.SeraphVerdict | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2364  -  Edit
+  02:31:38.736    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.736    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.736  OBJECT: ReplicatedStorage.Effects.Arts.HeavensJudgment | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2632  -  Edit
+  02:31:38.736    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.736    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.736  OBJECT: ReplicatedStorage.Effects.Arts.HaloRend | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 2634  -  Edit
+  02:31:38.737    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.737    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.737  OBJECT: ReplicatedStorage.Effects.Arts.SanctuaryBloom | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3145  -  Edit
+  02:31:38.737    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.737    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.737  OBJECT: ReplicatedStorage.Effects.Arts.CelestialLance | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3060  -  Edit
+  02:31:38.737    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.737    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.737  OBJECT: ReplicatedStorage.Effects.Arts.AureoleThunder | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3167  -  Edit
+  02:31:38.737    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.737    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.737  OBJECT: ReplicatedStorage.Effects.Arts.GateOfHeaven | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4399  -  Edit
+  02:31:38.737    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.737    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.737  OBJECT: ReplicatedStorage.Effects.Arts.StarfallRequiem | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3185  -  Edit
+  02:31:38.737    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.737    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.737  OBJECT: ReplicatedStorage.Effects.Arts.ArchangelCross | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4864  -  Edit
+  02:31:38.737    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.737    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.737  OBJECT: ReplicatedStorage.Effects.Arts.DivineWings | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4023  -  Edit
+  02:31:38.737    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.737    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.738  OBJECT: ReplicatedStorage.Effects.Arts.SunlitPride | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4574  -  Edit
+  02:31:38.738    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.738    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.738  OBJECT: ReplicatedStorage.Effects.Arts.AbsoluteGenesis | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4766  -  Edit
+  02:31:38.738    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.738    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.738  OBJECT: ReplicatedStorage.Effects.Arts.EclipseCrescent | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8231  -  Edit
+  02:31:38.738    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.738    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.738  OBJECT: ReplicatedStorage.Effects.Arts.ScrapfallRend | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8812  -  Edit
+  02:31:38.738    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.738    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.738  OBJECT: ReplicatedStorage.Effects.Arts.BlackSunDescent | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9997  -  Edit
+  02:31:38.738    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.738    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.739  OBJECT: ReplicatedStorage.Effects.Arts.FrostHalo | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8770  -  Edit
+  02:31:38.739    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.739    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.739  OBJECT: ReplicatedStorage.Effects.Arts.SolarLion | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9524  -  Edit
+  02:31:38.739    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.739    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.739  OBJECT: ReplicatedStorage.Effects.Arts.WingedReprisal | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7799  -  Edit
+  02:31:38.739    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.739    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.739  OBJECT: ReplicatedStorage.Effects.Arts.RiftSeverance | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9839  -  Edit
+  02:31:38.739    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.739    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.739  OBJECT: ReplicatedStorage.Effects.Arts.Thunderclaw | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7008  -  Edit
+  02:31:38.740    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.740    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.740  OBJECT: ReplicatedStorage.Effects.Arts.BlackSunExecution | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10304  -  Edit
+  02:31:38.740    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.740    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.740  OBJECT: ReplicatedStorage.Effects.Arts.WaterPrison | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10100  -  Edit
+  02:31:38.740    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.740    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.740  OBJECT: ReplicatedStorage.Effects.Arts.BlackFlameBrand | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8991  -  Edit
+  02:31:38.740    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.740    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.740  OBJECT: ReplicatedStorage.Effects.Arts.SeraphGuard | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4788  -  Edit
+  02:31:38.740    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.740    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.741  OBJECT: ReplicatedStorage.Effects.Arts.TitansGuillotine | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7862  -  Edit
+  02:31:38.741    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.741    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.741  OBJECT: ReplicatedStorage.Effects.Arts.DesertCrescent | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10491  -  Edit
+  02:31:38.741    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.741    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.741  OBJECT: ReplicatedStorage.Effects.Arts.SandCoffin | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8608  -  Edit
+  02:31:38.741    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.741    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.741  OBJECT: ReplicatedStorage.Effects.Arts.DragonRoar | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8445  -  Edit
+  02:31:38.741    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.741    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.742  OBJECT: ReplicatedStorage.Effects.Arts.KingsCommand | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9476  -  Edit
+  02:31:38.742    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.742    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.742  OBJECT: ReplicatedStorage.Effects.Arts.VermillionSweep | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5449  -  Edit
+  02:31:38.742    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.742    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.742  OBJECT: ReplicatedStorage.Effects.Arts.ChronoCut | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9779  -  Edit
+  02:31:38.742    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.742    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.742  OBJECT: ReplicatedStorage.Effects.Arts.Flashpoint | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8150  -  Edit
+  02:31:38.742    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.742    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.742  OBJECT: ReplicatedStorage.Effects.Arts.ClockbreakRequiem | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 12899  -  Edit
+  02:31:38.742    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.742    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.743  OBJECT: ReplicatedStorage.Effects.Arts.MonarchHarpoon | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10944  -  Edit
+  02:31:38.743    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.743    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.743  OBJECT: ReplicatedStorage.Effects.Arts.Gatebreaker | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10134  -  Edit
+  02:31:38.743    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.743    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.743  OBJECT: ReplicatedStorage.Effects.Arts.BloodMoonFang | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 11090  -  Edit
+  02:31:38.743    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.743    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.743  OBJECT: ReplicatedStorage.Effects.Arts.SusanooRupture | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10627  -  Edit
+  02:31:38.743    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.743    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.744  OBJECT: ReplicatedStorage.Effects.Arts.ArchitectsEdict | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10811  -  Edit
+  02:31:38.744    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.744    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.744  OBJECT: ReplicatedStorage.Effects.Arts.EmberSovereign | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9680  -  Edit
+  02:31:38.744    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.744    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.744  OBJECT: ReplicatedStorage.Effects.Arts.Cloudsplitter | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10243  -  Edit
+  02:31:38.744    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.744    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.744  OBJECT: ReplicatedStorage.Effects.Arts.ApexPredator | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9264  -  Edit
+  02:31:38.744    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.744    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.745  OBJECT: ReplicatedStorage.Effects.Arts.TwinFangSpiral | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10199  -  Edit
+  02:31:38.745    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.745    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.745  OBJECT: ReplicatedStorage.Effects.Arts.ReaperPromise | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8824  -  Edit
+  02:31:38.745    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.745    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.745  OBJECT: ReplicatedStorage.Effects.Arts.NightfallAegis | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7577  -  Edit
+  02:31:38.745    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.745    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.745  OBJECT: ReplicatedStorage.Effects.Arts.ScrapVortex | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14297  -  Edit
+  02:31:38.745    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.745    L5: local HolyArtsKit = require(Effects.HolyArtsKit);  -  Edit
+  02:31:38.746  OBJECT: ReplicatedStorage.Effects.HallPowers.TrickOrTreat | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 55992  -  Edit
+  02:31:38.746    L5: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.747  OBJECT: ReplicatedStorage.Effects.HallPowers.BloodmoonManor | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 18467  -  Edit
+  02:31:38.747    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.748  OBJECT: ReplicatedStorage.Effects.HallPowers.DragonMonarch | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 49824  -  Edit
+  02:31:38.748    L5: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.749  OBJECT: ReplicatedStorage.Effects.HallPowers.Architect | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 36784  -  Edit
+  02:31:38.749    L4: local UltKit = require(Effects.UltKit);  -  Edit
+  02:31:38.749    L5: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.750  OBJECT: ReplicatedStorage.Effects.HallPowers.EclipseCourt | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 80677  -  Edit
+  02:31:38.750    L6: local UltKit = require(ReplicatedStorage.Effects.UltKit);  -  Edit
+  02:31:38.750    L7: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.751  OBJECT: ReplicatedStorage.Effects.TalentFX.Kit | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 12125  -  Edit
+  02:31:38.751    L9: local ClientData = require(SharedModules.ClientData);  -  Edit
+  02:31:38.751    L10: local ExtraFunctions = require(SharedModules.ExtraFunctions);  -  Edit
+  02:31:38.751    L11: local UtilityEffects = require(Effects.UtilityEffects);  -  Edit
+  02:31:38.751    L52:         u1 = require(Effects.UltKit);  -  Edit
+  02:31:38.752  OBJECT: ReplicatedStorage.Effects.TalentFX.Sword | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 75303  -  Edit
+  02:31:38.752    L5: local Kit = require(script.Parent.Kit);  -  Edit
+  02:31:38.754  OBJECT: ReplicatedStorage.Effects.TalentFX.Shadow | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 91204  -  Edit
+  02:31:38.754    L4: local Kit = require(script.Parent.Kit);  -  Edit
+  02:31:38.756  OBJECT: ReplicatedStorage.Effects.TalentFX.Utility | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 94298  -  Edit
+  02:31:38.756    L6: local Kit = require(script.Parent.Kit);  -  Edit
+  02:31:38.759  OBJECT: ReplicatedStorage.Effects.TalentFX.Tree | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 192054  -  Edit
+  02:31:38.759    L10: local Kit = require(script.Parent.Kit);  -  Edit
+  02:31:38.759    L311:             return require(ReplicatedStorage.SharedModules.Enemies.EnemyController);  -  Edit
+  02:31:38.760  OBJECT: ReplicatedStorage.__OthersModules.FastCastRedux | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 1641  -  Edit
+  02:31:38.760    L13: local script_ActiveCast = require(script.ActiveCast);  -  Edit
+  02:31:38.760    L14: local script_Signal = require(script.Signal);  -  Edit
+  02:31:38.760    L15: require(script.Table);  -  Edit
+  02:31:38.760    L16: require(script.TypeDefinitions);  -  Edit
+  02:31:38.760  OBJECT: ReplicatedStorage.__OthersModules.FastCastRedux.ActiveCast | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 32591  -  Edit
+  02:31:38.760    L3: require(script.Parent.TypeDefinitions);  -  Edit
+  02:31:38.760    L4: local TypeMarshaller = require(script.Parent.TypeMarshaller);  -  Edit
+  02:31:38.760    L9: local Table = require(script.Parent.Table);  -  Edit
+  02:31:38.760  OBJECT: ReplicatedStorage.__OthersModules.FastCastRedux.Signal | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5191  -  Edit
+  02:31:38.760    L3: require(script.Parent.TypeDefinitions);  -  Edit
+  02:31:38.760    L5: local Table = require(script.Parent.Table);  -  Edit
+  02:31:38.761  OBJECT: ReplicatedStorage.__OthersModules.PartCache | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5730  -  Edit
+  02:31:38.761    L3: local Table = require(script:WaitForChild("Table"));  -  Edit
+  02:31:38.761  OBJECT: ReplicatedStorage.__OthersModules.CameraShaker | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4971  -  Edit
+  02:31:38.761    L11: local script_CameraShakeInstance = require(script.CameraShakeInstance);  -  Edit
+  02:31:38.761    L14: u1.Presets = require(script.CameraShakePresets);  -  Edit
+  02:31:38.761  OBJECT: ReplicatedStorage.__OthersModules.CameraShaker.CameraShakePresets | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 4792  -  Edit
+  02:31:38.761    L3: local CameraShakeInstance = require(script.Parent.CameraShakeInstance);  -  Edit
+  02:31:38.761  OBJECT: ReplicatedStorage.__OthersModules.Janitor | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 9161  -  Edit
+  02:31:38.761    L6:     u1 = require(script.Parent.Promise);  -  Edit
+  02:31:38.762  OBJECT: ReplicatedStorage.__OthersModules.LightningBolt.LightningSparks | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5400  -  Edit
+  02:31:38.762    L3: local script_Parent = require(script.Parent);  -  Edit
+  02:31:38.762  OBJECT: ReplicatedStorage.__OthersModules.LightningBolt.LightningExplosion | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 5783  -  Edit
+  02:31:38.762    L3: local script_Parent = require(script.Parent);  -  Edit
+  02:31:38.762    L4: local LightningSparks = require(script.Parent.LightningSparks);  -  Edit
+  02:31:38.768  OBJECT: ReplicatedStorage.__OthersModules.SkillKit | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 212422  -  Edit
+  02:31:38.769    L416:     local success, result = pcall(require, SkillKitArise);  -  Edit
+  02:31:38.769    L7378:         require(SkillKitFX)(u1, {  -  Edit
+  02:31:38.769    L7399:         require(SkillKitScreen)(u1);  -  Edit
+  02:31:38.769    L7415:         require(SkillKitSFX)(u1);  -  Edit
+  02:31:38.769  OBJECT: ReplicatedStorage.__OthersModules.SkillKitArise | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 14809  -  Edit
+  02:31:38.769    L31:             Rocks = require(Effects:WaitForChild("RocksModule", 10)),  -  Edit
+  02:31:38.769    L32:             Utility = require(Effects:WaitForChild("UtilityEffects", 10)),  -  Edit
+  02:31:38.769    L33:             Data = require(SharedModules:WaitForChild("DataAccess", 10))  -  Edit
+  02:31:38.771  OBJECT: ReplicatedStorage.__OthersModules.SkillKitSFX | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 71203  -  Edit
+  02:31:38.771    L65:             return require(ReplicatedStorage.SharedModules.ExtraFunctions).GetSoundGroup("Effects");  -  Edit
+  02:31:38.771    L170:                     return require(ReplicatedStorage.SharedModules.ExtraFunctions).GetSoundGroup("Effects");  -  Edit
+  02:31:38.771    L272:             local success, result = pcall(require, ReplicatedStorage.SharedModules.ClientData);  -  Edit
+  02:31:38.772  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 37203  -  Edit
+  02:31:38.772    L7: require(script.Types);  -  Edit
+  02:31:38.772    L9: local Reference = require(l_script.Reference);  -  Edit
+  02:31:38.772    L20:     return require(v1);  -  Edit
+  02:31:38.772    L27: local GoodSignal = require(l_script.Packages.GoodSignal);  -  Edit
+  02:31:38.772    L28: local Janitor = require(l_script.Packages.Janitor);  -  Edit
+  02:31:38.772    L29: local Utility = require(l_script.Utility);  -  Edit
+  02:31:38.772    L30: local Themes = require(l_script.Features.Themes);  -  Edit
+  02:31:38.772    L31: local Gamepad = require(l_script.Features.Gamepad);  -  Edit
+  02:31:38.772    L32: local Overflow = require(l_script.Features.Overflow);  -  Edit
+  02:31:38.772    L48: u2.baseTheme = require(Themes2.Default);  -  Edit
+  02:31:38.772    L52: u2.container = require(Elements.Container)(u2);  -  Edit
+  02:31:38.772    L133:     require(l_script.Attribute);  -  Edit
+  02:31:38.772    L205:     u14.widget = v15:add(require(Elements.Widget)(u14, u2));  -  Edit
+  02:31:38.772    L741:         p91.notice = require(Elements.Notice)(p91, u2);  -  Edit
+  02:31:38.772    L1135:     local v188 = captionJanitor:add(require(Elements.Caption)(p186));  -  Edit
+  02:31:38.772    L1203:         dropdown = require(Elements.Dropdown)(p203);  -  Edit
+  02:31:38.772    L1229:         p209.indicator = p209.janitor:add(require(Elements.Indicator)(p209, u2));  -  Edit
+  02:31:38.772  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Attribute | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 350  -  Edit
+  02:31:38.772    L5:     local AppVersion = require(script.Parent.VERSION).getAppVersion();  -  Edit
+  02:31:38.772  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Utility | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 20732  -  Edit
+  02:31:38.773    L142: local Janitor = require(script.Parent.Packages.Janitor);  -  Edit
+  02:31:38.773    L173:     local iconModule = require(u27.iconModule);  -  Edit
+  02:31:38.773    L612:         local IconByUID = require(u55.iconModule).getIconByUID(u55.parentIconUID);  -  Edit
+  02:31:38.773  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Caption | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 13643  -  Edit
+  02:31:38.773    L347:     local iconModule = require(u1.iconModule);  -  Edit
+  02:31:38.773  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Container | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 8391  -  Edit
+  02:31:38.773    L12:     local u5 = require(script.Parent.Parent.Packages.GoodSignal).new();  -  Edit
+  02:31:38.773    L51:                 local Classic = require(script.Parent.Parent.Features.Themes.Classic);  -  Edit
+  02:31:38.773  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Menu | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7564  -  Edit
+  02:31:38.773    L23:     local iconModule = require(u1.iconModule);  -  Edit
+  02:31:38.773    L36:     local Themes = require(script.Parent.Parent.Features.Themes);  -  Edit
+  02:31:38.773  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Notice | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 3784  -  Edit
+  02:31:38.774    L36:     local Janitor = require(Packages.Janitor);  -  Edit
+  02:31:38.774    L37:     local GoodSignal = require(Packages.GoodSignal);  -  Edit
+  02:31:38.774    L38:     local Utility = require(Parent.Utility);  -  Edit
+  02:31:38.774  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Widget | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 19142  -  Edit
+  02:31:38.774    L47:     local u4 = require(script.Parent.Menu)(u1);  -  Edit
+  02:31:38.774    L80:     require(script.Parent.Parent.Features.Gamepad).registerButton(TextButton);  -  Edit
+  02:31:38.774    L346:     local u21 = require(script.Parent.Parent.Utility).createStagger(0.01, handleLabelAndImageChangesUnstaggered);  -  Edit
+  02:31:38.774  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Elements.Dropdown | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 13866  -  Edit
+  02:31:38.774    L5: local Themes = require(script.Parent.Parent.Features.Themes);  -  Edit
+  02:31:38.774    L75:     local iconModule = require(u1.iconModule);  -  Edit
+  02:31:38.775  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Features.Gamepad | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 7508  -  Edit
+  02:31:38.775    L46:         local Selection = require(script.Parent.Parent.Elements.Selection);  -  Edit
+  02:31:38.775  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Features.Overflow | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10261  -  Edit
+  02:31:38.775    L10: local Utility = require(script.Parent.Parent.Utility);  -  Edit
+  02:31:38.775  OBJECT: ReplicatedStorage.__OthersModules.TopbarPlus.Icon.Features.Themes | CLASS: ModuleScript | RUN CONTEXT: N/A | SOURCE: 10709  -  Edit
+  02:31:38.775    L4: local Utility = require(script.Parent.Parent.Utility);  -  Edit
+  02:31:38.775    L5: local script_Default = require(script.Default);  -  Edit
+  02:31:38.775    L298:         p63 = require(p63);  -  Edit
+  02:31:38.777  OBJECT: ReplicatedStorage.__Assets.__Templates.Freecam.FreecamScript | CLASS: LocalScript | RUN CONTEXT: Enum.RunContext.Legacy | SOURCE: 15890  -  Edit
+  02:31:38.783  
+========== ROOT: Workspace ==========  -  Edit
+  02:31:38.799  OBJECT: Workspace.__Main.__World.GuildHall.Script | CLASS: Script | RUN CONTEXT: Enum.RunContext.Legacy | SOURCE: 40  -  Edit
+  02:31:38.800  
+========== SCAN 11 COMPLETE ==========  -  Edit
+  02:31:38.800  No modules were required; no remotes were called.  -  Edit
